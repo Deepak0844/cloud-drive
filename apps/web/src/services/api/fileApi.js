@@ -281,6 +281,7 @@ const getPlaybackInfoQuery = () => ({
 const getChunkUploadStatusQuery = () => ({
   query: (uploadId) => ({
     url: `${FileServiceUrls.uploadChunkStatus}?uploadId=${encodeURIComponent(uploadId)}`,
+    onError: { suppressGlobalError: true }, // an upload the server dropped is simply started again
   }),
   transformResponse: (res) => res.data,
   // Never serve a stale response — always hit the server on resume

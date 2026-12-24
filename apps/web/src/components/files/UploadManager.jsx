@@ -7,6 +7,7 @@ import { motion } from "framer-motion";
 import { useUploadDetails } from "@contexts/UploadContext";
 
 // Components
+import InterruptedUploadItem from "./InterruptedUploadItem";
 import UploadItem from "./UploadItem";
 import { Button } from "@components/ui/button";
 
@@ -15,12 +16,13 @@ function UploadManager() {
   const [minimized, setMinimized] = useState(false);
 
   // Custom & shared hooks
-  const { uploads } = useUploadDetails();
+  const { uploads, interruptedUploads } = useUploadDetails();
 
-  if (uploads.length === 0) return null;
+  if (uploads.length === 0 && interruptedUploads.length === 0) return null;
 
   // Derived / computed variables
-  const totalUploads = uploads.length;
+  const count = uploads.length || interruptedUploads.length;
+  const title = `${count} ${uploads.length > 0 ? "" : "Unfinished "}Upload${count !== 1 ? "s" : ""}`;
 
   // Render
   return (
@@ -42,9 +44,7 @@ function UploadManager() {
           <div className="w-8 h-8 rounded-full bg-primary/20 flex items-center justify-center">
             <CloudUpload size={18} className="text-primary animate-pulse" />
           </div>
-          <span className="font-black text-slate-900 tracking-tight">
-            {totalUploads} Upload{totalUploads !== 1 ? "s" : ""}
-          </span>
+          <span className="font-black text-slate-900 tracking-tight">{title}</span>
         </div>
         <Button
           variant="ghost"
@@ -71,6 +71,9 @@ function UploadManager() {
         <div className="max-h-96 overflow-y-auto p-4 flex flex-col gap-3 custom-scrollbar">
           {uploads.map((upload) => (
             <UploadItem key={upload.id} upload={upload} />
+          ))}
+          {interruptedUploads.map((session) => (
+            <InterruptedUploadItem key={session.fingerprint} session={session} />
           ))}
         </div>
       </motion.div>

@@ -9,6 +9,9 @@ import { DEFAULT_CHUNK_SIZE } from "@constants/uiConstants";
 // Services
 import { useInitChunkedUploadMutation, fileApi } from "@services/api/fileApi";
 
+// Hooks
+import { useInterruptedUploads } from "@hooks/files/useInterruptedUploads";
+
 // Utils
 import UploadSessionStore from "@utils/uploadSessionStore";
 
@@ -51,6 +54,7 @@ export function UploadProvider({ children }) {
   const [uploads, setUploads] = useState([]);
   const dispatch = useDispatch();
   const [initChunkedUpload] = useInitChunkedUploadMutation();
+  const { interruptedUploads, forgetInterruptedUpload } = useInterruptedUploads();
 
   const addUpload = useCallback(
     (file, folderId) => {
@@ -78,16 +82,29 @@ export function UploadProvider({ children }) {
       // Called for each attempt, so "Retry" works after a lost connection
       const openSession = async () => (await findSession(target, dispatch)) ?? startSession();
 
+      if (isLarge) forgetInterruptedUpload(fingerprint); // it continues now
       setUploads((prev) => [...prev, { id, file, folderId, openSession, fingerprint }]);
     },
-    [dispatch, initChunkedUpload]
+    [dispatch, forgetInterruptedUpload, initChunkedUpload]
   );
 
   const removeUpload = useCallback((id) => {
     setUploads((prev) => prev.filter((u) => u.id !== id));
   }, []);
 
-  return <UploadContext.Provider value={{ uploads, addUpload, removeUpload }}>{children}</UploadContext.Provider>;
+  const discardInterruptedUpload = useCallback(
+    (fingerprint) => {
+      UploadSessionStore.clearUploadSession(fingerprint);
+      forgetInterruptedUpload(fingerprint);
+    },
+    [forgetInterruptedUpload]
+  );
+
+  return (
+    <UploadContext.Provider value={{ uploads, addUpload, removeUpload, interruptedUploads, discardInterruptedUpload }}>
+      {children}
+    </UploadContext.Provider>
+  );
 }
 
 UploadProvider.propTypes = {

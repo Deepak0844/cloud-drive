@@ -107,5 +107,43 @@ export function clearUploadSession(fingerprint) {
   }
 }
 
-const UploadSessionStore = { getFileFingerprint, saveUploadSession, loadUploadSession, clearUploadSession };
+/**
+ * Marks an upload as running in this tab until the returned function is called or the tab goes away, so other
+ * tabs do not offer to continue it. Browsers offer locks only on secure (https) pages.
+ *
+ * @param {string|null} fingerprint  null for small files, which have no session
+ * @returns {() => void}
+ */
+export function holdUploadSession(fingerprint) {
+  const controller = new AbortController();
+  if (fingerprint && navigator.locks) {
+    const released = new Promise((resolve) => controller.signal.addEventListener("abort", resolve));
+    navigator.locks.request(storageKey(fingerprint), { mode: "shared" }, () => released);
+  }
+  return () => controller.abort();
+}
+
+/**
+ * Lists the saved sessions that are not running in any tab.
+ *
+ * @returns {Promise<{ fingerprint: string, uploadId: string, totalChunks: number, fileName: string, folderId: string|null }[]>}
+ */
+export async function listInterruptedSessions() {
+  const locks = await navigator.locks?.query();
+  const running = new Set(locks?.held.map((lock) => lock.name));
+  return Object.keys(localStorage)
+    .filter((key) => key.startsWith(SESSION_KEY_PREFIX) && !running.has(key))
+    .map((key) => key.slice(SESSION_KEY_PREFIX.length))
+    .map((fingerprint) => ({ ...loadUploadSession(fingerprint), fingerprint }))
+    .filter((session) => session.uploadId); // expired ones have been removed by now
+}
+
+const UploadSessionStore = {
+  getFileFingerprint,
+  saveUploadSession,
+  loadUploadSession,
+  clearUploadSession,
+  holdUploadSession,
+  listInterruptedSessions,
+};
 export default UploadSessionStore;
