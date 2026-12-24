@@ -59,7 +59,8 @@ export const runStorageReanalysis = asyncHandler(async (req, res) => {
 });
 
 export const rotateEncryptionKey = asyncHandler(async (req, res) => {
-  const { newKey } = req.body;
-  const result = await AdminService.rotateEncryptionKey(newKey);
-  return ResponseUtils.success(res, result, HttpStatus.OK, `Rotated encryption key for ${result.usersRotated} users`);
+  const result = await AdminService.rotateEncryptionKey();
+  const { usersRotated, usersTotal, failures } = result;
+  const message = `Moved ${usersRotated} of ${usersTotal} users to the current key, ${failures.length} failed`;
+  return ResponseUtils.success(res, result, HttpStatus.OK, message);
 });

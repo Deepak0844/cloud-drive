@@ -194,6 +194,15 @@ make logs-prod    # Tail logs
 >
 > For a trusted certificate, mount your cert/key into `/etc/nginx/ssl` via the volume section commented out in `docker-compose.prod.yml` and remove the `openssl` self-sign step from the web Dockerfile.
 
+#### Replacing the encryption key
+
+`STORAGE_ENCRYPTION_KEY` protects each user's own key. Files are not encrypted again, so replacing it takes seconds, and they stay readable throughout.
+
+1. Back up the database and keep the old key together with that backup.
+2. In `apps/server/env/.env.production`, set `STORAGE_ENCRYPTION_KEY_PREVIOUS` to the old key and `STORAGE_ENCRYPTION_KEY` to a new one (`openssl rand -hex 32`). Run `make prod`.
+3. As an admin, call `POST /api/v1/admin/rotate-encryption-key`. The first run has to move all users; if it moves none, the two keys are swapped. Repeat until it reports `"usersRotated": 0` and no `failures`.
+4. Remove `STORAGE_ENCRYPTION_KEY_PREVIOUS` and run `make prod` again.
+
 ### Running environments side-by-side
 
 The Makefile uses `-p cloud-drive-<env>` project names to isolate networks and volumes, so dev, staging, and prod can run simultaneously without conflicts.

@@ -1,4 +1,6 @@
-import { execFile } from "child_process";
+import { execFile, spawn } from "child_process";
+import { once } from "events";
+import net from "net";
 import path from "path";
 import { promisify } from "util";
 import { jest } from "@jest/globals";
@@ -7,6 +9,9 @@ import request from "#test-helpers/request.helper.js";
 
 // App
 import app from "#app";
+
+// Config
+import Env from "#config/env.js";
 
 // Models
 import Folder from "#models/Folder.js";
@@ -26,6 +31,33 @@ async function readLog(script) {
   const code = `const { default: logger } = await import("#utils/logger.js"); ${script}`;
   const { stdout } = await run(process.execPath, ["--input-type=module", "-e", code], { cwd: SERVER_DIR });
   return stdout;
+}
+
+async function getFreePort() {
+  const server = net.createServer().listen(0);
+  await once(server, "listening");
+  const { port } = server.address();
+  server.close();
+  return port;
+}
+
+/** Starts the real server process. */
+async function startServer(env) {
+  const port = await getFreePort();
+  const child = spawn(process.execPath, ["bin/www.js"], {
+    cwd: SERVER_DIR,
+    // No mail server, so nothing is sent whatever the local settings are
+    env: { ...process.env, NODE_ENV: "production", PORT: String(port), SMTP_HOST: "127.0.0.1", SMTP_PORT: "1", ...env },
+  });
+  const output = [];
+  child.stdout.on("data", (chunk) => output.push(chunk));
+  child.stderr.on("data", (chunk) => output.push(chunk));
+  return {
+    child,
+    exited: once(child, "exit"),
+    url: `http://127.0.0.1:${port}`,
+    readOutput: () => output.join(""),
+  };
 }
 
 describe("Operations", () => {
@@ -94,5 +126,15 @@ describe("Operations", () => {
     find.mockRestore();
 
     expect(body.data.errors).toEqual([{ id: items[0].id, error: "Server Error" }]);
+  });
+
+  it.each([
+    ["notHex", { STORAGE_ENCRYPTION_KEY: "z".repeat(64) }, "must be a 64-character hex string"],
+    ["sameKeyTwice", { STORAGE_ENCRYPTION_KEY_PREVIOUS: Env.STORAGE_ENCRYPTION_KEY.toUpperCase() }, "must differ from"],
+  ])("test_start_encryptionKey_%s_exitsWithError", async (_name, env, message) => {
+    const { exited, readOutput } = await startServer({ STORAGE_ENCRYPTION_KEY: Env.STORAGE_ENCRYPTION_KEY, ...env });
+
+    expect(await exited).toEqual([1, null]);
+    expect(readOutput()).toContain(message);
   });
 });

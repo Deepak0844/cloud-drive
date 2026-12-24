@@ -8,6 +8,12 @@ import app from "#app";
 import User from "#models/User.js";
 import QuotaRequest from "#models/QuotaRequest.js";
 
+// Config
+import Env from "#config/env.js";
+
+// Utils
+import CryptoUtils from "#utils/cryptoUtils.js";
+
 // Helpers
 import { setupTests, teardownTests, resetTests } from "#test-helpers/db.helper.js";
 import { createAdminUser, createTestUser, getAuthHeader } from "#test-helpers/auth.helper.js";
@@ -101,6 +107,51 @@ describe("Admin API", () => {
 
       expect(response.body.success).toBe(true);
       expect(response.body.data.user_stats.total).toBeDefined();
+    });
+  });
+
+  describe("POST /api/v1/admin/rotate-encryption-key", () => {
+    const ROTATE_URL = "/api/v1/admin/rotate-encryption-key";
+    const oldKey = Env.STORAGE_ENCRYPTION_KEY;
+    const readKey = async (user) => {
+      const { encryption_key_wrapped: wrappedKey } = await User.findById(user._id).select("+encryption_key_wrapped");
+      return CryptoUtils.unwrapUserKey(wrappedKey).toString("hex");
+    };
+
+    afterEach(() => {
+      Env.STORAGE_ENCRYPTION_KEY = oldKey;
+      delete Env.STORAGE_ENCRYPTION_KEY_PREVIOUS;
+    });
+
+    it("test_rotateEncryptionKey_newKey_filesStayReadableThroughout", async () => {
+      const user = await createTestUser({ email: "user@example.com" });
+      const userKey = await readKey(user);
+
+      Env.STORAGE_ENCRYPTION_KEY = "b".repeat(64);
+      Env.STORAGE_ENCRYPTION_KEY_PREVIOUS = oldKey;
+      expect(await readKey(user)).toBe(userKey); // before the rotation
+
+      const first = await request(app).post(ROTATE_URL).set(adminHeader).expect(200);
+      const second = await request(app).post(ROTATE_URL).set(adminHeader).expect(200);
+      delete Env.STORAGE_ENCRYPTION_KEY_PREVIOUS;
+
+      expect(first.body.message).toBe("Moved 2 of 2 users to the current key, 0 failed");
+      expect(first.body.data).toEqual({ usersRotated: 2, usersTotal: 2, failures: [] });
+      expect(second.body.data).toEqual({ usersRotated: 0, usersTotal: 2, failures: [] });
+      expect(await readKey(user)).toBe(userKey); // without the old key
+    });
+
+    it("test_rotateEncryptionKey_previousKeyMissing_changesNothing", async () => {
+      const user = await createTestUser({ email: "user@example.com" });
+      const userKey = await readKey(user);
+
+      await request(app)
+        .post(ROTATE_URL)
+        .set(adminHeader)
+        .send({ newKey: "b".repeat(64) })
+        .expect(400);
+
+      expect(await readKey(user)).toBe(userKey);
     });
   });
 
