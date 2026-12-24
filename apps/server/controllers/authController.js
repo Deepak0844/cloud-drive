@@ -1,6 +1,3 @@
-// Native modules
-import crypto from "crypto";
-
 // Services
 import AuthService from "#services/authService.js";
 
@@ -46,8 +43,7 @@ export const logout = (req, res) => {
   AuthService.clearAuthCookie(res);
 
   if (plainRefreshToken) {
-    const hash = crypto.createHash("sha256").update(plainRefreshToken).digest("hex");
-    AuthService.clearRefreshTokenByHash(hash);
+    AuthService.revokeRefreshToken(plainRefreshToken);
   }
 
   return ResponseUtils.success(res, {}, HttpStatus.OK, { message: SuccessMessages.LOGOUT_SUCCESS });
@@ -60,8 +56,8 @@ export const logout = (req, res) => {
  */
 export const refreshToken = asyncHandler(async (req, res) => {
   const token = req.cookies?.[REFRESH_COOKIE_NAME] ?? req.headers[REFRESH_TOKEN_HEADER];
-  const user = await AuthService.refreshAccessToken(token);
-  return sendTokenResponse(user, HttpStatus.OK, req, res, SuccessMessages.LOGIN_SUCCESS);
+  const { user, refreshToken: nextToken } = await AuthService.refreshAccessToken(token);
+  return sendTokenResponse(user, HttpStatus.OK, req, res, SuccessMessages.LOGIN_SUCCESS, nextToken);
 });
 
 /**

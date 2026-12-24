@@ -181,7 +181,7 @@ describe("Auth API", () => {
       expect(response.body.success).toBe(true);
       expect(sendEmailSpy).toHaveBeenCalled();
 
-      const updatedUser = await User.findOne({ email: user.email });
+      const updatedUser = await User.findOne({ email: user.email }).select("+resetPasswordToken");
       expect(updatedUser.resetPasswordToken).toBeDefined();
     });
 

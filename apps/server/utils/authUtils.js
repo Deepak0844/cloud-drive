@@ -3,19 +3,20 @@ import config from "#config/env.js";
 // Constants
 import { AUTH_COOKIE_NAME, REFRESH_COOKIE_NAME, CookieConfig } from "#constants/generalConstants.js";
 
+// Services
+import RefreshSessionService from "#services/refreshSessionService.js";
+
 // Utils
 import ResponseUtils from "#utils/responseUtils.js";
 
 /**
  * Issues access + refresh cookies and returns user info in the response body.
  * When X-Platform: mobile is present, also returns tokens in the body.
- * Saves the user document to persist the hashed refresh token.
+ * Starts a new device session unless the caller passes the token of an existing one.
  */
-export async function sendTokenResponse(user, statusCode, req, res, message) {
+export async function sendTokenResponse(user, statusCode, req, res, message, refreshToken = null) {
   const accessToken = user.getSignedJwtToken();
-  const plainRefreshToken = user.getRefreshToken();
-
-  await user.save({ validateBeforeSave: false });
+  const plainRefreshToken = refreshToken ?? (await RefreshSessionService.createSession(user._id));
 
   const baseOptions = {
     httpOnly: CookieConfig.HTTP_ONLY,

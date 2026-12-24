@@ -1,12 +1,10 @@
-// Native modules
-import crypto from "crypto";
-
 // Models
 import User from "#models/User.js";
 
 // Services
 import EmailService from "#services/emailService.js";
 import NotificationService from "#services/notificationService.js";
+import RefreshSessionService from "#services/refreshSessionService.js";
 
 // Config
 import config from "#config/env.js";
@@ -106,6 +104,7 @@ async function updatePassword(userId, currentPassword, newPassword, user) {
 
   userWithPassword.password = newPassword;
   await userWithPassword.save();
+  await RefreshSessionService.revokeAllForUser(userWithPassword._id);
 
   NotificationService.createNotification(
     userWithPassword._id,
@@ -184,6 +183,7 @@ async function resetPassword(token, password) {
   user.resetPasswordToken = undefined;
   user.resetPasswordExpire = undefined;
   await user.save();
+  await RefreshSessionService.revokeAllForUser(user._id);
 
   return user;
 }
@@ -193,11 +193,8 @@ async function refreshAccessToken(plainToken) {
     throw new AppError(ErrorMessages.INVALID_TOKEN, HttpStatus.UNAUTHORIZED);
   }
 
-  const hash = crypto.createHash("sha256").update(plainToken).digest("hex");
-  const user = await User.findOne({
-    refreshToken: hash,
-    refreshTokenExpire: { $gt: Date.now() },
-  }).select("+refreshToken +refreshTokenExpire");
+  const session = await RefreshSessionService.rotateSession(plainToken);
+  const user = session && (await User.findById(session.userId));
 
   if (!user) {
     throw new AppError(ErrorMessages.INVALID_TOKEN, HttpStatus.UNAUTHORIZED);
@@ -207,12 +204,12 @@ async function refreshAccessToken(plainToken) {
     throw new AppError(ErrorMessages.ACCOUNT_DEACTIVATED, HttpStatus.FORBIDDEN);
   }
 
-  return user;
+  return { user, refreshToken: session.token };
 }
 
-async function clearRefreshTokenByHash(hash) {
+async function revokeRefreshToken(token) {
   try {
-    await User.findOneAndUpdate({ refreshToken: hash }, { $unset: { refreshToken: 1, refreshTokenExpire: 1 } });
+    await RefreshSessionService.revokeByToken(token);
   } catch (ex) {
     logger.error("[Auth] Failed to clear refresh token from DB:", ex);
   }
@@ -258,7 +255,7 @@ const AuthService = {
   forgotPassword,
   resetPassword,
   refreshAccessToken,
-  clearRefreshTokenByHash,
+  revokeRefreshToken,
   clearAuthCookie,
   buildProfileUpdate,
   sendSecurityEmail,
