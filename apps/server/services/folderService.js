@@ -68,6 +68,8 @@ async function getFolderContents(userId, folderId, queryParams) {
   const skip = (pg - 1) * ps;
 
   const sortDirection = sortOrder === "desc" ? -1 : 1;
+  // Every sort ends with _id: items moved or restored together share a timestamp, and without a
+  // tie-breaker MongoDB may return the same one on two pages and skip another.
   let fileSort = { createdAt: -1 };
   let folderSort = { name: 1 };
 
@@ -99,15 +101,23 @@ async function getFolderContents(userId, folderId, queryParams) {
 
   if (skip < totalFolders) {
     const folderLimit = Math.min(ps, totalFolders - skip);
-    folders = await Folder.find(folderQuery).sort(folderSort).skip(skip).limit(folderLimit);
+    folders = await Folder.find(folderQuery)
+      .sort({ ...folderSort, _id: 1 })
+      .skip(skip)
+      .limit(folderLimit);
 
     if (folders.length < ps && totalFiles > 0) {
       const fileLimit = ps - folders.length;
-      files = await File.find(fileQuery).sort(fileSort).limit(fileLimit);
+      files = await File.find(fileQuery)
+        .sort({ ...fileSort, _id: 1 })
+        .limit(fileLimit);
     }
   } else {
     const fileSkip = skip - totalFolders;
-    files = await File.find(fileQuery).sort(fileSort).skip(fileSkip).limit(ps);
+    files = await File.find(fileQuery)
+      .sort({ ...fileSort, _id: 1 })
+      .skip(fileSkip)
+      .limit(ps);
   }
 
   const foldersWithCount = await Promise.all(

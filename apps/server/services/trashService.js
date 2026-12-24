@@ -50,7 +50,7 @@ async function getTrashItems(userId, query) {
 
   const [folders, fileResult] = await Promise.all([
     Folder.find(folderQuery).sort("-deleted_at"),
-    paginateQuery(File, fileQueryPaginated, { pg, ps, sort: "-deleted_at" }),
+    paginateQuery(File, fileQueryPaginated, { pg, ps, sort: "-deleted_at -_id" }),
   ]);
 
   // Dynamically resolve itemCount for each folder

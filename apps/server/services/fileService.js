@@ -720,7 +720,7 @@ async function getFiles(userId, queryParams) {
   query = applyAdvancedFilters(query, queryParams, false);
 
   const page = pg || pn;
-  const sort = isFav ? "-favorited_at" : "-createdAt";
+  const sort = isFav ? "-favorited_at -_id" : "-createdAt -_id";
 
   return paginateQuery(File, query, { pg: page, ps, sort, populate: { path: "folder", select: "name" } });
 }
