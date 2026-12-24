@@ -742,7 +742,7 @@ async function getRecentFiles(userId, queryParams) {
   return paginateQuery(File, query, {
     pg: page,
     ps: pageSize,
-    sort: "-last_opened_at",
+    sort: "-last_opened_at -_id", // _id keeps the order stable between pages when times are equal
     populate: { path: "folder", select: "name" },
   });
 }

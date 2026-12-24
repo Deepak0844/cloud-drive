@@ -139,6 +139,14 @@ export const getFilePreview = asyncHandler(async (req, res) => {
     return StreamingUtils.serveWithRange(res, file.storage_path, file.mime_type, req.headers.range, plaintextKey, iv);
   }
 
+  // ── PDF preview ───────────────────────────────────────────────────────────
+  if (file.mime_type === "application/pdf") {
+    if (!fs.existsSync(file.storage_path)) {
+      return ResponseUtils.error(res, ErrorMessages.PHYSICAL_FILE_NOT_FOUND, HttpStatus.NOT_FOUND);
+    }
+    return StreamingUtils.serveWithRange(res, file.storage_path, file.mime_type, req.headers.range, plaintextKey, iv);
+  }
+
   // ── Image preview ─────────────────────────────────────────────────────────
   if (file.mime_type?.startsWith("image/")) {
     if (!fs.existsSync(file.storage_path)) {

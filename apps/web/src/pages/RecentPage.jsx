@@ -14,6 +14,7 @@ import { ItemTypes } from "@shared-constants/constants";
 
 // Utils
 import { FileUtils } from "@shared-utils/utils";
+import { ensureCsrfToken } from "@utils/csrfUtils";
 
 // Components
 import FloatingBulkActionsBar, { BulkAction } from "@components/files/FloatingBulkActionsBar";
@@ -101,7 +102,7 @@ export default function RecentPage() {
 
   // Event handlers
 
-  function handleBulkDownload() {
+  async function handleBulkDownload() {
     if (selectedItems.length === 0) return;
     const fileItems = selectedItems.filter((i) => i.type === ItemTypes.FILE);
     if (fileItems.length === 0) {
@@ -111,7 +112,7 @@ export default function RecentPage() {
 
     try {
       const url = `${ApiBasePath}${BulkServiceUrls.bulkDownload}`;
-      FileUtils.triggerPostDownload(url, { items: fileItems });
+      FileUtils.triggerPostDownload(url, { items: fileItems }, await ensureCsrfToken());
       toast.success("Preparing your download...");
       clearSelection();
     } catch {

@@ -52,6 +52,7 @@ export const getFilesSchema = z.object({
     search: z.string().optional(),
     category: z.enum(["image", "video", "audio", "document", "archive", "other"]).optional(),
     extension: z.string().optional(),
+    tag: z.string().optional(),
     isFavorite: z
       .string()
       .optional()
@@ -76,7 +77,16 @@ export const getRecentFilesSchema = z.object({
       .string()
       .optional()
       .transform((val) => (val ? parseInt(val) : 20)),
+    search: z.string().optional(),
     category: z.enum(["image", "video", "audio", "document", "archive", "other"]).optional(),
+    tag: z.string().optional(),
+    minSize: z.string().optional(),
+    maxSize: z.string().optional(),
+    startDate: z.string().optional(),
+    endDate: z.string().optional(),
+    pn: z.string().optional(),
+    pg: z.string().optional(),
+    ps: z.string().optional(),
   }),
 });
 
