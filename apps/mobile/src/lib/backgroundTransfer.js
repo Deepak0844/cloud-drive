@@ -308,15 +308,26 @@ async function _prepareSource(row, uri) {
   return copy;
 }
 
-/** @returns {Promise<number[]|null>} chunk numbers the server holds, or null if it dropped the upload */
-async function _getReceivedChunks(uploadId) {
+/**
+ * @returns {Promise<{ uploadedChunks: number[], fileId?: string }|null>} the chunks the server holds, and the
+ *   id of the file if the upload already finished; null if the server dropped the upload
+ */
+async function _getUploadStatus(uploadId) {
   try {
     const url = `${Config.API_SERVICE_URL}${FileUrls.uploadStatus}?uploadId=${encodeURIComponent(uploadId)}`;
-    return (await requestWithAuth({ url })).data.data.uploadedChunks;
+    return (await requestWithAuth({ url })).data.data;
   } catch (ex) {
     if (ex.response?.status === 404) return null;
     throw ex;
   }
+}
+
+async function _finishUpload(row, localUri, cloudFileId) {
+  // Without this the row stays "active" forever — UploadProgressSheet queries getByStatus, so a
+  // completed upload would never drop out of the sheet's list. Mirrors download()'s markComplete.
+  await transfersRepository.markComplete(row.id);
+  await _onUploadComplete(row, cloudFileId);
+  await _deletePendingCopy(localUri);
 }
 
 async function upload(transferId, sourceUri, fileName, mimeType) {
@@ -328,11 +339,17 @@ async function upload(transferId, sourceUri, fileName, mimeType) {
   const totalSize = fileInfo.size;
   const totalChunks = totalChunksFor(totalSize);
 
-  const receivedChunks = row.uploadId ? await _getReceivedChunks(row.uploadId) : null;
-  const startChunk = receivedChunks ? contiguousChunkCount(receivedChunks) : 0;
+  const status = row.uploadId ? await _getUploadStatus(row.uploadId) : null;
+  if (status?.fileId) {
+    // The server finished this upload after the app stopped waiting for its reply
+    return _finishUpload(row, localUri, status.fileId);
+  }
+  const canContinue = status !== null && row.uploadedChunks !== null;
+  // The last chunk is always sent: the iOS engine finalizes when a chunk completes, never without one
+  const startChunk = canContinue ? Math.min(contiguousChunkCount(status.uploadedChunks), totalChunks - 1) : 0;
   let uploadId = row.uploadId;
 
-  if (!receivedChunks) {
+  if (!canContinue) {
     const initRes = await requestWithAuth({
       url: `${baseUrl}${FileUrls.uploadInit}`,
       method: "post",
@@ -366,11 +383,7 @@ async function upload(transferId, sourceUri, fileName, mimeType) {
       retryCount: row?.retryCount ?? 0,
     });
     if (cloudFileId !== null) {
-      // Without this the row stays "active" forever — UploadProgressSheet queries getByStatus, so a
-      // completed upload would never drop out of the sheet's list. Mirrors download()'s markComplete.
-      await transfersRepository.markComplete(transferId);
-      await _onUploadComplete(row, cloudFileId);
-      await _deletePendingCopy(localUri);
+      await _finishUpload(row, localUri, cloudFileId);
     }
     return;
   }
@@ -417,9 +430,7 @@ async function upload(transferId, sourceUri, fileName, mimeType) {
   );
   const cloudFileId = finalizeRes.data?.data?._id ?? finalizeRes.data?.data?.id ?? null;
 
-  await transfersRepository.markComplete(row.id);
-  await _onUploadComplete(row, cloudFileId);
-  await _deletePendingCopy(localUri);
+  await _finishUpload(row, localUri, cloudFileId);
 
   // Notification failures here must not undo the upload success recorded above.
   try {

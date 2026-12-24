@@ -5,6 +5,7 @@ import path from "path";
 import mongoose from "mongoose";
 
 // Models
+import File from "#models/File.js";
 import User from "#models/User.js";
 
 // Services
@@ -27,10 +28,58 @@ import logger from "#utils/logger.js";
 // were introduced, so uploads already in progress can still be resumed.
 const UPLOAD_ID_SUFFIX = /^(?:\d{13}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/;
 
+// uploadId → promise of the finalize that is running for it
+const finalizing = new Map();
+
 // An upload that has received nothing for this long no longer reserves quota
 const ACTIVE_UPLOAD_MS = 60 * 60 * 1000;
 
 // ─── Private helpers ───────────────────────────────────────────────────────────
+
+/**
+ * Ensures the uploadId was issued to this user.
+ *
+ * @param {string} userId
+ * @param {string} uploadId
+ * @returns {string} The part after "<userId>_"
+ */
+function parseUploadId(userId, uploadId) {
+  const prefix = `${userId}_`;
+  if (!uploadId || !uploadId.startsWith(prefix) || !UPLOAD_ID_SUFFIX.test(uploadId.slice(prefix.length))) {
+    throw new AppError(ErrorMessages.UPLOAD_NOT_FOUND, HttpStatus.NOT_FOUND);
+  }
+  return uploadId.slice(prefix.length);
+}
+
+/**
+ * Derives the id of the file an upload becomes. Because it follows from the uploadId, a client that lost
+ * the reply to its finalize request can ask again and get the same file, even after a server restart.
+ *
+ * @param {string} userId
+ * @param {string} uploadId
+ * @returns {mongoose.Types.ObjectId|null} null for uploads started before UUIDs were introduced
+ */
+function getFileIdFor(userId, uploadId) {
+  const suffix = parseUploadId(userId, uploadId);
+  return suffix.includes("-") ? new mongoose.Types.ObjectId(suffix.replaceAll("-", "").slice(0, 24)) : null;
+}
+
+/**
+ * Finds the file this upload already became. Once that file is in the trash the upload no longer exists, and
+ * must not run again: it would write over the trashed file.
+ *
+ * @param {string} userId
+ * @param {string} uploadId
+ * @returns {Promise<object|null>}
+ */
+async function findFinishedFile(userId, uploadId) {
+  const fileId = getFileIdFor(userId, uploadId);
+  const file = fileId && (await File.findOne({ _id: fileId, user: userId }));
+  if (file?.is_deleted) {
+    throw new AppError(ErrorMessages.UPLOAD_NOT_FOUND, HttpStatus.NOT_FOUND);
+  }
+  return file;
+}
 
 /**
  * Ensures the uploadId was issued to this user and the chunk directory exists.
@@ -41,10 +90,7 @@ const ACTIVE_UPLOAD_MS = 60 * 60 * 1000;
  * @returns {string} Absolute path to the chunk directory
  */
 function resolveChunkDir(userId, uploadId) {
-  const prefix = `${userId}_`;
-  if (!uploadId || !uploadId.startsWith(prefix) || !UPLOAD_ID_SUFFIX.test(uploadId.slice(prefix.length))) {
-    throw new AppError(ErrorMessages.UPLOAD_NOT_FOUND, HttpStatus.NOT_FOUND);
-  }
+  parseUploadId(userId, uploadId);
 
   const chunksDir = path.resolve(FileService.getChunksDir(userId));
   const chunkDir = path.resolve(chunksDir, uploadId);
@@ -137,6 +183,33 @@ function listChunkFiles(chunkDir) {
     .sort((a, b) => parseInt(a.split("_")[1], 10) - parseInt(b.split("_")[1], 10));
 }
 
+/**
+ * Joins the chunks into one file and computes its MD5 hash in the same pass. Each chunk is deleted once it
+ * is copied, so a large upload does not need twice its size on disk.
+ *
+ * @param {string} chunkDir
+ * @param {string[]} chunks
+ * @param {string} destPath
+ * @returns {Promise<string>} Hex-encoded MD5 hash
+ */
+async function combineChunks(chunkDir, chunks, destPath) {
+  const hash = crypto.createHash("md5");
+  // "w" starts over: a crash during an earlier attempt can leave a partly written file
+  const combined = await fs.promises.open(destPath, "w");
+  try {
+    for (const chunk of chunks) {
+      const chunkPath = path.join(chunkDir, chunk);
+      const data = await fs.promises.readFile(chunkPath);
+      hash.update(data);
+      await combined.writeFile(data);
+      await fs.promises.unlink(chunkPath);
+    }
+  } finally {
+    await combined.close();
+  }
+  return hash.digest("hex");
+}
+
 // ─── Service functions ─────────────────────────────────────────────────────────
 
 /**
@@ -178,8 +251,13 @@ async function saveChunk(userId, uploadId, chunkIndex, chunkBuffer, chunkHash) {
     throw new AppError(ErrorMessages.NO_CHUNK_FILE, HttpStatus.BAD_REQUEST);
   }
 
-  const chunkDir = resolveChunkDir(userId, uploadId);
   const idx = parseInt(chunkIndex, 10);
+  // App versions that do not know fileId send everything again before they finalize again
+  if (await findFinishedFile(userId, uploadId)) {
+    return { chunkIndex: idx, uploadId };
+  }
+
+  const chunkDir = resolveChunkDir(userId, uploadId);
   assertChunkInBounds(await readMeta(chunkDir), idx, chunkBuffer.length);
 
   const chunkPath = path.join(chunkDir, `chunk_${idx}`);
@@ -202,28 +280,37 @@ async function saveChunk(userId, uploadId, chunkIndex, chunkBuffer, chunkHash) {
  * Returns the current state of an in-progress upload session.
  * Clients use this on page reload to resume without re-sending received chunks.
  *
+ * If the upload already became a file, fileId is set and there is nothing left to send.
+ *
  * @param {string} userId
  * @param {string} uploadId
- * @returns {Promise<{ uploadId: string, totalChunks: number|null, uploadedChunks: number[] }>}
+ * @returns {Promise<{ uploadId: string, totalChunks: number|null, uploadedChunks: number[], fileId: string|null }>}
  */
 async function getUploadStatus(userId, uploadId) {
+  parseUploadId(userId, uploadId);
+  await finalizing.get(uploadId)?.catch(() => {}); // its chunks are being consumed right now
+  const file = await findFinishedFile(userId, uploadId);
+  if (file) {
+    return { uploadId, totalChunks: null, uploadedChunks: [], fileId: file.id };
+  }
+
   const chunkDir = resolveChunkDir(userId, uploadId);
   const { totalChunks } = await readMeta(chunkDir);
 
   const uploadedChunks = listChunkFiles(chunkDir).map((f) => parseInt(f.split("_")[1], 10));
 
-  return { uploadId, totalChunks, uploadedChunks };
+  return { uploadId, totalChunks, uploadedChunks, fileId: null };
 }
 
 /**
- * Assembles all chunks, verifies integrity, encrypts, and creates the File record.
+ * Assembles all chunks, encrypts them and creates the File record.
  *
  * @param {string} userId
  * @param {string} uploadId
  * @param {{ name: string, folderId: string|undefined, mimeType: string|undefined, totalSize: number|undefined }} options
- * @returns {Promise<{ file: object, updatedUser: object }>}
+ * @returns {Promise<object>} The File document
  */
-async function assembleAndFinalize(userId, uploadId, { name, folderId, mimeType, totalSize }) {
+async function createFileFromChunks(userId, uploadId, { name, folderId, mimeType, totalSize }) {
   const chunkDir = resolveChunkDir(userId, uploadId);
   await FolderUtils.assertFolderOwned(userId, folderId);
   const { totalChunks: expectedTotalChunks } = await readMeta(chunkDir);
@@ -255,17 +342,11 @@ async function assembleAndFinalize(userId, uploadId, { name, folderId, mimeType,
     throw new AppError(ErrorMessages.ENCRYPTION_KEYS_MISSING, HttpStatus.INTERNAL_SERVER_ERROR);
   }
 
-  const fileId = new mongoose.Types.ObjectId();
+  const fileId = getFileIdFor(userId, uploadId) ?? new mongoose.Types.ObjectId();
   const tempCombinedPath = path.join(chunkDir, "combined.tmp");
 
   // 1. Assemble chunks into temp file
-  const tempFileHandle = await fs.promises.open(tempCombinedPath, "a");
-  for (const chunk of chunks) {
-    const data = await fs.promises.readFile(path.join(chunkDir, chunk));
-    await tempFileHandle.appendFile(data);
-    await fs.promises.unlink(path.join(chunkDir, chunk));
-  }
-  await tempFileHandle.close();
+  const hash = await combineChunks(chunkDir, chunks, tempCombinedPath);
 
   const stats = fs.statSync(tempCombinedPath);
 
@@ -286,7 +367,6 @@ async function assembleAndFinalize(userId, uploadId, { name, folderId, mimeType,
   const extension = path.extname(name).replace(".", "");
   const effectiveMimeType = mimeType || MimeUtils.getMimeType(name);
   const category = MetadataService.getCategory(effectiveMimeType, name);
-  const hash = await MetadataService.calculateHash(tempCombinedPath);
 
   // 4. Run the shared finalization (encrypt + write to user storage + create DB record)
   const file = await FileService.finalizeUploadedFile({
@@ -305,9 +385,32 @@ async function assembleAndFinalize(userId, uploadId, { name, folderId, mimeType,
   // 5. Cleanup chunk directory
   await fs.promises.rm(chunkDir, { recursive: true, force: true }).catch(() => {});
 
-  // Return both the new file and the refreshed user (for quota socket event)
+  return file;
+}
+
+async function finishUpload(userId, uploadId, options) {
+  const file = (await findFinishedFile(userId, uploadId)) ?? (await createFileFromChunks(userId, uploadId, options));
+  // Return both the file and the refreshed user (for quota socket event)
   const updatedUser = await User.findById(userId);
   return { file, updatedUser };
+}
+
+/**
+ * Turns a complete upload into a file. Safe to repeat: phones stop waiting after 25 to 60 seconds and ask
+ * again, which must neither fail nor create a second file.
+ *
+ * @param {string} userId
+ * @param {string} uploadId
+ * @param {{ name: string, folderId: string|undefined, mimeType: string|undefined, totalSize: number|undefined }} options
+ * @returns {Promise<{ file: object, updatedUser: object }>}
+ */
+function assembleAndFinalize(userId, uploadId, options) {
+  parseUploadId(userId, uploadId); // before looking at the uploads of other users
+  if (!finalizing.has(uploadId)) {
+    const result = finishUpload(userId, uploadId, options).finally(() => finalizing.delete(uploadId));
+    finalizing.set(uploadId, result);
+  }
+  return finalizing.get(uploadId);
 }
 
 const ChunkedService = {

@@ -32,7 +32,7 @@ function UploadItem({ upload }) {
   const [uploadFileChunked] = useUploadFileChunkedMutation();
 
   // Custom & shared hooks
-  const { id, file, folderId, initPromise, fingerprint } = upload;
+  const { id, file, folderId, openSession, fingerprint } = upload;
   const { removeUpload } = useUploadDetails();
 
   const hasStartedRef = useRef(false);
@@ -77,7 +77,7 @@ function UploadItem({ upload }) {
         let initData = null;
         const safeChunkSize = UPLOAD_CHUNK_SIZE || DEFAULT_CHUNK_SIZE;
         if (!stateRef.current.uploadId && file.size > safeChunkSize) {
-          initData = await initPromise;
+          initData = await openSession();
         }
 
         const promise = uploadFileChunked({
@@ -126,7 +126,7 @@ function UploadItem({ upload }) {
         }
       }
     },
-    [file, fingerprint, folderId, id, initPromise, removeUpload, updateSpeed, uploadFileChunked]
+    [file, fingerprint, folderId, id, openSession, removeUpload, updateSpeed, uploadFileChunked]
   );
 
   const start = useCallback(

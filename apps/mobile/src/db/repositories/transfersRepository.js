@@ -31,11 +31,14 @@ async function getNextPendingUpload({ includePhotos }) {
   return row;
 }
 
-/** Queues failed photo uploads again from the start, because the server may have dropped their chunks. */
+/**
+ * Queues failed photo uploads again. They keep their uploadId, because the server may have finished them. If it
+ * did not, they start over (uploadedChunks is null), because the photo may have been edited since.
+ */
 function requeueFailedPhotos() {
   return db
     .update(transfers)
-    .set({ status: "pending", uploadId: null, uploadedChunks: null, updatedAt: new Date().toISOString() })
+    .set({ status: "pending", uploadedChunks: null, updatedAt: new Date().toISOString() })
     .where(and(isPhotoRow, eq(transfers.status, "failed")));
 }
 
