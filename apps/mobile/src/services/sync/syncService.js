@@ -10,8 +10,9 @@ async function drainUploadQueue() {
 /**
  * Reconciles "active" transfer rows against native in-flight state instead of blindly re-invoking —
  * the native engine survives backgrounding, so "active" usually just means still genuinely running.
- * Only a row native confirms it does NOT own gets re-invoked (e.g. the process was killed and the OS
- * restarted fresh). "paused" rows are excluded — auto-resuming them would defeat the Pause button.
+ * Only a row native confirms it does NOT own is restarted (e.g. the process was killed and the OS
+ * restarted fresh): uploads go back to the queue, which also handles errors. "paused" rows are
+ * excluded — auto-resuming them would defeat the Pause button.
  */
 async function reconcileActiveTransfers() {
   const activeRows = await transfersRepository.getByStatus(["active"]);
@@ -22,9 +23,7 @@ async function reconcileActiveTransfers() {
   for (const row of activeRows) {
     if (row.id === nativeActiveTransferId) continue; // still genuinely running, leave it alone
     if (row.type === "upload") {
-      backgroundTransfer
-        .upload(row.id, row.dest, row.name, row.mimeType)
-        .catch(() => transfersRepository.markFailed(row.id, (row.retryCount ?? 0) + 1));
+      await transfersRepository.updateStatus(row.id, "pending");
     } else if (row.type === "download") {
       backgroundTransfer
         .download(row.fileId, row.url, row.name)

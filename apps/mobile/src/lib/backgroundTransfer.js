@@ -9,7 +9,9 @@ import uuid from "react-native-uuid";
 // Lib
 import nativeTransfer, { BusyError } from "@lib/nativeTransfer";
 import { totalChunksFor } from "@lib/nativeTransfer/chunkPlan";
-import { isPendingUploadCopy } from "@lib/pendingUploads";
+import { requestWithAuth } from "@lib/authSession";
+import { getPendingUploadsDir, isPendingUploadCopy } from "@lib/pendingUploads";
+import { isPhotoTransfer } from "@lib/photoTransfers";
 
 // Db
 import transfersRepository from "@db/repositories/transfersRepository";
@@ -25,9 +27,11 @@ import { setLastBackupTimestamp } from "@redux-slices/photoBackupSlice";
 // Constants
 import { FileUrls, BulkUrls } from "@constants/serviceUrls";
 import { ApiTagTypes } from "@constants/generalConstants";
+import { TIMEOUTS } from "@shared-constants";
 
 // Utils
 import TokenStorage from "@utils/tokenStorage";
+import { ThrottleUtils } from "@shared-utils/utils";
 
 // Config
 import Config from "@config";
@@ -195,17 +199,22 @@ function contiguousChunkCount(uploadedChunks) {
   return expected;
 }
 
+// During a photo backup, reloading every list after every photo would flood the server
+const _refreshLists = ThrottleUtils.batchCalls(
+  (tags) => Store.dispatch(api.util.invalidateTags(tags)),
+  TIMEOUTS.LIVE_REFRESH_MS
+);
+
 /**
  * Photo-backup bookkeeping and cache invalidation shared by the native (Android) and legacy JS (iOS)
  * upload paths, once a file has genuinely finalized.
  */
-async function _onUploadComplete(transferId, cloudFileId) {
-  const alreadyBacked = await photoBackupsRepository.isAlreadyBacked(transferId).catch(() => false);
-  if (!alreadyBacked && cloudFileId) {
-    await photoBackupsRepository.markBackedUp(transferId, cloudFileId).catch(() => {});
+async function _onUploadComplete(row, cloudFileId) {
+  if (isPhotoTransfer(row.id)) {
+    await photoBackupsRepository.markBackedUp(row.fileId, cloudFileId).catch(() => {});
     Store.dispatch(setLastBackupTimestamp(Date.now()));
   }
-  Store.dispatch(api.util.invalidateTags([ApiTagTypes.FILES, ApiTagTypes.FOLDERS, ApiTagTypes.QUOTA]));
+  _refreshLists([ApiTagTypes.FILES, ApiTagTypes.FOLDERS, ApiTagTypes.QUOTA]);
 }
 
 /**
@@ -276,25 +285,59 @@ async function _deletePendingCopy(localUri) {
   await FileSystem.deleteAsync(localUri, { idempotent: true }).catch(() => {});
 }
 
-async function upload(transferId, localUri, fileName, mimeType) {
-  const [row] = await transfersRepository.getById(transferId);
+/**
+ * Photos on iOS have a ph:// address, which only the photo library can read. Copies such a photo to a
+ * private file first, downloading it from iCloud if needed. The copy is reused if the upload resumes
+ * and is deleted once it completes.
+ */
+async function _prepareSource(row, uri) {
+  if (!uri.startsWith("ph://")) return uri;
 
-  const token = await TokenStorage.getAccessToken();
+  const dir = `${getPendingUploadsDir(FileSystem.documentDirectory)}${row.id}`;
+  const copy = `${dir}/${row.name}`;
+  if ((await FileSystem.getInfoAsync(copy)).exists) return copy;
+
+  const asset = await MediaLibrary.getAssetInfoAsync(row.fileId, { shouldDownloadFromNetwork: true });
+  if (!asset?.localUri) throw new Error(`#_prepareSource :: photo is not available - ${row.fileId}`);
+
+  const partial = `${copy}.part`;
+  await FileSystem.makeDirectoryAsync(dir, { intermediates: true }).catch(() => {});
+  await FileSystem.deleteAsync(partial, { idempotent: true });
+  await FileSystem.copyAsync({ from: asset.localUri.split("#")[0], to: partial });
+  await FileSystem.moveAsync({ from: partial, to: copy });
+  return copy;
+}
+
+/** @returns {Promise<number[]|null>} chunk numbers the server holds, or null if it dropped the upload */
+async function _getReceivedChunks(uploadId) {
+  try {
+    const url = `${Config.API_SERVICE_URL}${FileUrls.uploadStatus}?uploadId=${encodeURIComponent(uploadId)}`;
+    return (await requestWithAuth({ url })).data.data.uploadedChunks;
+  } catch (ex) {
+    if (ex.response?.status === 404) return null;
+    throw ex;
+  }
+}
+
+async function upload(transferId, sourceUri, fileName, mimeType) {
+  const [row] = await transfersRepository.getById(transferId);
+  const localUri = await _prepareSource(row, sourceUri);
   const baseUrl = Config.API_SERVICE_URL;
 
   const fileInfo = await FileSystem.getInfoAsync(localUri, { size: true });
   const totalSize = fileInfo.size;
   const totalChunks = totalChunksFor(totalSize);
 
-  let uploadId = row?.uploadId;
-  let startChunk = row?.uploadedChunks ?? 0;
+  const receivedChunks = row.uploadId ? await _getReceivedChunks(row.uploadId) : null;
+  const startChunk = receivedChunks ? contiguousChunkCount(receivedChunks) : 0;
+  let uploadId = row.uploadId;
 
-  if (!uploadId) {
-    const initRes = await axios.post(
-      `${baseUrl}${FileUrls.uploadInit}`,
-      { fileName, mimeType, fileSize: totalSize, totalChunks, folderId: row?.folderId ?? null },
-      { headers: { Authorization: `Bearer ${token}`, "X-Platform": "mobile" } }
-    );
+  if (!receivedChunks) {
+    const initRes = await requestWithAuth({
+      url: `${baseUrl}${FileUrls.uploadInit}`,
+      method: "post",
+      data: { fileName, mimeType, fileSize: totalSize, totalChunks, folderId: row.folderId ?? null },
+    });
     uploadId = initRes.data.data.uploadId;
     await transfersRepository.upsertTransfer({
       ...row,
@@ -304,12 +347,6 @@ async function upload(transferId, localUri, fileName, mimeType) {
       updatedAt: new Date().toISOString(),
     });
   } else {
-    const statusRes = await axios.get(`${baseUrl}${FileUrls.uploadStatus}?uploadId=${uploadId}`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    const serverUploadedChunks = statusRes.data.data.uploadedChunks;
-    startChunk = Array.isArray(serverUploadedChunks) ? contiguousChunkCount(serverUploadedChunks) : startChunk;
-
     // Resuming a paused/pending row — flip it back to "active". Native never touches status, so
     // without this the row stays stuck showing "paused" (and the UI offering "Resume") the whole time.
     await transfersRepository.upsertTransfer({ ...row, status: "active", updatedAt: new Date().toISOString() });
@@ -332,7 +369,7 @@ async function upload(transferId, localUri, fileName, mimeType) {
       // Without this the row stays "active" forever — UploadProgressSheet queries getByStatus, so a
       // completed upload would never drop out of the sheet's list. Mirrors download()'s markComplete.
       await transfersRepository.markComplete(transferId);
-      await _onUploadComplete(transferId, cloudFileId);
+      await _onUploadComplete(row, cloudFileId);
       await _deletePendingCopy(localUri);
     }
     return;
@@ -341,6 +378,7 @@ async function upload(transferId, localUri, fileName, mimeType) {
   // Legacy JS chunk-loop path — unreachable now both platforms are native (isNativeAvailable always
   // true), kept as a fallback; removal deferred until the native path is stable for a full release.
   // Register iOS background task so the OS grants extended execution time.
+  const token = await TokenStorage.getAccessToken();
   TaskManager.defineTask(UPLOAD_TASK, () => TaskManager.TaskManagerTaskResult.SUCCESS);
 
   const notifId = await _showProgressNotification(
@@ -380,7 +418,7 @@ async function upload(transferId, localUri, fileName, mimeType) {
   const cloudFileId = finalizeRes.data?.data?._id ?? finalizeRes.data?.data?.id ?? null;
 
   await transfersRepository.markComplete(row.id);
-  await _onUploadComplete(transferId, cloudFileId);
+  await _onUploadComplete(row, cloudFileId);
   await _deletePendingCopy(localUri);
 
   // Notification failures here must not undo the upload success recorded above.
@@ -403,15 +441,15 @@ async function upload(transferId, localUri, fileName, mimeType) {
  */
 async function downloadZip(items) {
   if (items.length > MAX_ZIP_ITEMS) throw new Error("TOO_MANY_ITEMS");
-  const token = await TokenStorage.getAccessToken();
   const notifId = await _showProgressNotification("Preparing zip…", 0);
 
   try {
-    const res = await axios.post(
-      `${Config.API_SERVICE_URL}${BulkUrls.download}`,
-      { items },
-      { headers: { Authorization: `Bearer ${token}` }, responseType: "arraybuffer" }
-    );
+    const res = await requestWithAuth({
+      url: `${Config.API_SERVICE_URL}${BulkUrls.download}`,
+      method: "post",
+      data: { items },
+      responseType: "arraybuffer",
+    });
 
     const dest = `${FileSystem.documentDirectory}downloads/bulk-${Date.now()}.zip`;
     await FileSystem.makeDirectoryAsync(`${FileSystem.documentDirectory}downloads`, { intermediates: true }).catch(

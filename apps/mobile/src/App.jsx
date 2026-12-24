@@ -22,6 +22,7 @@ import { DatabaseGate, DrizzleStudioPlugin } from "@providers/DatabaseGate";
 import AppStatusBar from "@components/statusBar/AppStatusBar";
 import ErrorHandler from "@components/error_handler/ErrorHandler";
 import BiometricLockScreen from "@components/auth/BiometricLockScreen";
+import PhotoBackupRunner from "@components/transfer/PhotoBackupRunner";
 import TransferResumeOnLaunch from "@components/transfer/TransferResumeOnLaunch";
 
 // Navigation
@@ -33,7 +34,6 @@ import { useNetworkStatus } from "@hooks/useNetworkStatus";
 
 // Lib / Services
 import syncService from "@services/sync/syncService";
-import photoBackupService from "@services/backup/photoBackupService";
 
 // Store actions
 import { setAuthenticated } from "@redux-slices/authSlice";
@@ -50,7 +50,6 @@ function AppContent() {
   const dispatch = useDispatch();
   const colorMode = useSelector((state) => state.theme.colorMode);
   const isAuthenticated = useSelector((state) => state.auth.isAuthenticated);
-  const backupEnabled = useSelector((state) => state.photoBackup.enabled);
   const [registerPushToken] = useRegisterPushTokenMutation();
   useGetMeQuery(undefined, { skip: !isAuthenticated });
   const systemScheme = useColorScheme();
@@ -99,19 +98,6 @@ function AppContent() {
   }, [isAuthenticated, registerPushToken]);
 
   useEffect(() => {
-    if (!isAuthenticated) {
-      return;
-    }
-    if (backupEnabled) {
-      photoBackupService.initialSync().catch(() => {});
-      photoBackupService.startListening();
-    } else {
-      photoBackupService.stopListening();
-    }
-    return () => photoBackupService.stopListening();
-  }, [isAuthenticated, backupEnabled]);
-
-  useEffect(() => {
     const sub = AppState.addEventListener("change", async (next) => {
       if (appState.current === "active" && next.match(/inactive|background/)) {
         // No pauseAll() needed — native code now owns background survival for both
@@ -135,6 +121,7 @@ function AppContent() {
           {isDev && <DrizzleStudioPlugin />}
           <DatabaseGate>
             <TransferResumeOnLaunch />
+            <PhotoBackupRunner />
             <AppStatusBar variant="gradient-light" />
             <NavigationContainer>
               <RootNavigator />

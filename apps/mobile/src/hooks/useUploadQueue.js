@@ -9,13 +9,14 @@ import { useAppStateActive } from "@hooks/useAppStateActive";
 // Lib
 import uploadQueue from "@lib/uploadQueue";
 import nativeTransfer from "@lib/nativeTransfer";
+import { isPhotoTransfer } from "@lib/photoTransfers";
 
 export function useUploadQueue() {
   const [queueStatus, setQueueStatus] = useState({ pending: 0, active: 0, paused: 0 });
 
   const refreshStatus = useCallback(async () => {
     const rows = await transfersRepository.getByStatus(["pending", "active", "paused"]);
-    const uploads = rows.filter((r) => r.type === "upload");
+    const uploads = rows.filter((r) => r.type === "upload" && !isPhotoTransfer(r.id));
     setQueueStatus({
       pending: uploads.filter((r) => r.status === "pending").length,
       active: uploads.filter((r) => r.status === "active").length,
