@@ -8,9 +8,16 @@ import Security
 /// bytes. Unlike Android, iOS's Keychain stores the value as plain UTF8 data directly — no
 /// extra encryption layer to replicate, since the Keychain itself handles that transparently.
 enum SecureStoreReader {
+  enum Value: Equatable {
+    case found(String)
+    case missing
+    /// The value may exist, but cannot be read before the user unlocks the phone.
+    case locked
+  }
+
   private static let defaultService = "app:no-auth"
 
-  static func readValue(key: String) -> String? {
+  static func read(key: String) -> Value {
     let encodedKey = Data(key.utf8)
     let query: [String: Any] = [
       kSecClass as String: kSecClassGenericPassword,
@@ -24,9 +31,10 @@ enum SecureStoreReader {
     var item: CFTypeRef?
     let status = SecItemCopyMatching(query as CFDictionary, &item)
 
-    guard status == errSecSuccess, let data = item as? Data else {
-      return nil
+    if status == errSecInteractionNotAllowed { return .locked }
+    guard status == errSecSuccess, let data = item as? Data, let value = String(data: data, encoding: .utf8) else {
+      return .missing
     }
-    return String(data: data, encoding: .utf8)
+    return .found(value)
   }
 }

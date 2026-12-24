@@ -24,7 +24,7 @@ struct TransferActivityWidget: Widget {
     } dynamicIsland: { context in
       DynamicIsland {
         DynamicIslandExpandedRegion(.leading) {
-          IconChip(transferType: context.attributes.transferType, state: context.state.state)
+          IconChip(transferType: context.state.transferType, state: context.state.state)
         }
         DynamicIslandExpandedRegion(.trailing) {
           Text(trailingLabel(for: context.state))
@@ -33,16 +33,24 @@ struct TransferActivityWidget: Widget {
             .foregroundStyle(stateColor(for: context.state.state))
         }
         DynamicIslandExpandedRegion(.center) {
-          Text(context.attributes.fileName)
-            .font(.footnote.weight(.medium))
-            .lineLimit(1)
-            .foregroundStyle(.white)
+          VStack(spacing: 2) {
+            Text(context.state.fileName)
+              .font(.footnote.weight(.medium))
+              .lineLimit(1)
+              .foregroundStyle(.white)
+            if let position = positionLabel(for: context.state) {
+              Text(position)
+                .font(.caption2)
+                .monospacedDigit()
+                .foregroundStyle(.white.opacity(0.7))
+            }
+          }
         }
         DynamicIslandExpandedRegion(.bottom) {
           VStack(spacing: 10) {
             TransferProgressBar(progress: context.state.progress, state: context.state.state)
             if #available(iOS 17.0, *), isControllable(context.state.state) {
-              TransferControls(transferId: context.attributes.transferId, state: context.state.state)
+              TransferControls(transferId: context.state.transferId, state: context.state.state)
             }
           }
           // Inset from the Dynamic Island's rounded corners so the full-width buttons/bar aren't clipped.
@@ -50,7 +58,7 @@ struct TransferActivityWidget: Widget {
           .padding(.top, 4)
         }
       } compactLeading: {
-        Image(systemName: iconName(for: context.attributes.transferType))
+        Image(systemName: iconName(for: context.state.transferType))
           .foregroundStyle(stateColor(for: context.state.state))
       } compactTrailing: {
         Text(trailingLabel(for: context.state))
@@ -58,7 +66,7 @@ struct TransferActivityWidget: Widget {
           .monospacedDigit()
           .foregroundStyle(stateColor(for: context.state.state))
       } minimal: {
-        Image(systemName: iconName(for: context.attributes.transferType))
+        Image(systemName: iconName(for: context.state.transferType))
           .foregroundStyle(stateColor(for: context.state.state))
       }
     }
@@ -72,14 +80,15 @@ private struct TransferCardView: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 12) {
       HStack(spacing: 12) {
-        IconChip(transferType: context.attributes.transferType, state: context.state.state)
+        IconChip(transferType: context.state.transferType, state: context.state.state)
         VStack(alignment: .leading, spacing: 2) {
-          Text(context.attributes.fileName)
+          Text(context.state.fileName)
             .font(.subheadline.weight(.semibold))
             .lineLimit(1)
             .foregroundStyle(.primary)
-          Text(subtitle(for: context.state, type: context.attributes.transferType))
+          Text(subtitle(for: context.state))
             .font(.caption2)
+            .monospacedDigit()
             .foregroundStyle(.secondary)
         }
         Spacer(minLength: 8)
@@ -92,7 +101,7 @@ private struct TransferCardView: View {
       TransferProgressBar(progress: context.state.progress, state: context.state.state)
 
       if #available(iOS 17.0, *), isControllable(context.state.state) {
-        TransferControls(transferId: context.attributes.transferId, state: context.state.state)
+        TransferControls(transferId: context.state.transferId, state: context.state.state)
       }
     }
   }
@@ -182,16 +191,26 @@ private func iconName(for transferType: String) -> String {
   transferType == "download" ? "arrow.down" : "arrow.up"
 }
 
-/// Left-aligned status verb under the filename, e.g. "Uploading" / "Paused" / "Uploaded".
-private func subtitle(for state: TransferActivityAttributes.ContentState, type: String) -> String {
+/// Line under the filename, e.g. "Uploading, 2 of 5" / "Paused" / "Upload complete".
+private func subtitle(for state: TransferActivityAttributes.ContentState) -> String {
+  [statusLabel(for: state), positionLabel(for: state)].compactMap { $0 }.joined(separator: ", ")
+}
+
+private func statusLabel(for state: TransferActivityAttributes.ContentState) -> String {
   switch state.state {
   case "paused": return "Paused"
   case "uploaded": return "Upload complete"
   case "downloaded": return "Download complete"
-  case "failed": return "Failed"
-  case "cancelled": return "Cancelled"
-  default: return type == "download" ? "Downloading" : "Uploading"
+  case "failed": return "Open the app to try again"
+  case "offline": return "Waiting for a connection"
+  case "signedOut": return "Sign in to continue"
+  default: return state.transferType == "download" ? "Downloading" : "Uploading"
   }
+}
+
+/// "2 of 5", or nil if there is only one file.
+private func positionLabel(for state: TransferActivityAttributes.ContentState) -> String? {
+  state.total > 1 && isControllable(state.state) ? "\(state.index) of \(state.total)" : nil
 }
 
 /// Right-hand label: a live percent while active/paused, otherwise a word for the terminal state.
@@ -201,7 +220,7 @@ private func trailingLabel(for state: TransferActivityAttributes.ContentState) -
   case "downloaded": return "Done"
   case "paused": return "\(Int(clampedProgress(state.progress)))%"
   case "failed": return "Failed"
-  case "cancelled": return "Stopped"
+  case "offline", "signedOut": return "Waiting"
   default: return "\(Int(clampedProgress(state.progress)))%"
   }
 }
@@ -215,9 +234,9 @@ private let brandDanger = Color(red: 0.937, green: 0.267, blue: 0.267)  // --dan
 /// Accent color per state — violet transferring, amber paused, green success, red failure/cancel.
 private func stateColor(for state: String) -> Color {
   switch state {
-  case "paused": return brandWarning
+  case "paused", "offline", "signedOut": return brandWarning
   case "uploaded", "downloaded": return brandSuccess
-  case "failed", "cancelled": return brandDanger
+  case "failed": return brandDanger
   default: return brandPrimary
   }
 }

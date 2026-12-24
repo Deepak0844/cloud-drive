@@ -4,10 +4,43 @@ import Foundation
 /// data) and BackgroundChunkTransferModule (which is what can call sendEvent to reach JS) —
 /// mirrors the Android TransferEventBus/BackgroundChunkTransferService split.
 enum TransferEventBus {
-  static var listener: (([String: Any?]) -> Void)?
-  static var activeTransferId: String?
+  enum QueueState: String {
+    case running, paused, idle
+  }
 
-  static func emit(_ event: [String: Any?]) {
-    listener?(event)
+  enum QueueReason: String {
+    case offline
+    case signedOut = "signed-out"
+    case storageFull = "storage-full"
+  }
+
+  static var transferListener: (([String: Any?]) -> Void)?
+  static var queueListener: (([String: Any?]) -> Void)?
+
+  static func emitTransfer(
+    _ row: TransferRow,
+    status: String,
+    progress: Double? = nil,
+    bytesDone: Int64? = nil,
+    bytesTotal: Int64? = nil,
+    cloudFileId: String? = nil,
+    localUri: String? = nil,
+    errorMessage: String? = nil
+  ) {
+    transferListener?([
+      "transferId": row.id,
+      "type": row.type,
+      "status": status,
+      "progress": progress,
+      "cloudFileId": cloudFileId,
+      "localUri": localUri,
+      "errorMessage": errorMessage,
+      "bytesDone": bytesDone.map(Double.init),
+      "bytesTotal": bytesTotal.map(Double.init)
+    ])
+  }
+
+  static func emitQueue(_ state: QueueState, reason: QueueReason? = nil) {
+    queueListener?(["state": state.rawValue, "reason": reason?.rawValue])
   }
 }

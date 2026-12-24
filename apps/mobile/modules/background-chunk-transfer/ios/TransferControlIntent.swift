@@ -4,6 +4,8 @@ import AppIntents
 /// process, so this app-target copy calls the transfer engine directly. The widget target compiles a
 /// STUB copy (targets/transfer-activity/) just to provide the type for `Button(intent:)`; the system
 /// always executes THIS implementation. Type name, `@Parameter` set, and `init`s MUST match the stub.
+///
+/// Pause and Resume act on the whole queue, Stop on the file that is shown.
 @available(iOS 17.0, *)
 struct TransferControlIntent: LiveActivityIntent {
   static var title: LocalizedStringResource = "Transfer control"
@@ -19,11 +21,15 @@ struct TransferControlIntent: LiveActivityIntent {
   }
 
   func perform() async throws -> some IntentResult {
-    switch action {
-    case "pause": BackgroundChunkTransferManager.shared.pause(transferId: transferId)
-    case "resume": BackgroundChunkTransferManager.shared.resume(transferId: transferId)
-    case "stop": BackgroundChunkTransferManager.shared.cancel(transferId: transferId)
-    default: break
+    let manager = BackgroundChunkTransferManager.shared
+    // iOS may suspend the app as soon as this returns
+    await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+      switch action {
+      case "pause": manager.pauseQueue { continuation.resume() }
+      case "resume": manager.resumeQueue { continuation.resume() }
+      case "stop": manager.cancel(id: transferId) { continuation.resume() }
+      default: continuation.resume()
+      }
     }
     return .result()
   }

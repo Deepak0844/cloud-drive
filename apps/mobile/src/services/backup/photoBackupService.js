@@ -96,14 +96,16 @@ async function sync() {
   return uploadQueue.drainQueue();
 }
 
-function stop() {
+/** Photos that already wait in the native queue would be uploaded without asking for the settings again. */
+async function stop() {
   _subscriptions.forEach((subscription) => subscription.remove());
   _subscriptions = [];
+  await transfersRepository.unqueuePhotos();
 }
 
 /** Starts backing up. Call again after the user changes a backup setting. */
 async function start() {
-  stop();
+  await stop();
   _subscriptions = [
     MediaLibrary.addListener(() => sync().catch(() => {})),
     Battery.addBatteryStateListener(() => uploadQueue.drainQueue().catch(() => {})),

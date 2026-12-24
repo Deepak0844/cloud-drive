@@ -14,7 +14,7 @@ import transfersRepository from "@db/repositories/transfersRepository";
 
 // Lib
 import backgroundTransfer from "@lib/backgroundTransfer";
-import nativeTransfer, { BusyError } from "@lib/nativeTransfer";
+import nativeTransfer from "@lib/nativeTransfer";
 import haptics from "@lib/haptics";
 
 // Hooks
@@ -35,6 +35,8 @@ import OfflineToggle from "@components/offline/OfflineToggle";
 import ImageViewer from "@components/media/ImageViewer";
 import VideoPlayer from "@components/media/VideoPlayer";
 import AudioPlayer from "@components/media/AudioPlayer";
+
+const DOWNLOAD_LABELS = { queued: "Waiting…", active: "Downloading…", paused: "Paused" };
 
 function MetaRow({ label = "", value = "" }) {
   return (
@@ -81,7 +83,7 @@ export default function FileDetailScreen({ navigation = {}, route = {} }) {
   // target it — native emits an event on every state change on both platforms.
   const refreshDownloadRow = useCallback(async () => {
     if (!file?.id) return;
-    const rows = await transfersRepository.getByStatus(["active", "paused"]);
+    const rows = await transfersRepository.getByStatus(["active", "queued", "paused"]);
     const row = rows.find((r) => r.fileId === file.id && r.type === "download");
     setActiveDownloadRow(row ?? null);
   }, [file?.id]);
@@ -97,6 +99,12 @@ export default function FileDetailScreen({ navigation = {}, route = {} }) {
 
   function handlePauseDownload() {
     if (activeDownloadRow) nativeTransfer.pause(activeDownloadRow.id);
+  }
+
+  function handleResumeDownload() {
+    // While download() below is still waiting, it continues by itself
+    if (downloading) nativeTransfer.resume(activeDownloadRow.id);
+    else onDownload();
   }
 
   function handleStopDownload() {
@@ -118,13 +126,8 @@ export default function FileDetailScreen({ navigation = {}, route = {} }) {
           "Permission required",
           "Go to Settings → Privacy → Photos and grant access to save downloads to your Gallery."
         );
-      } else if (ex instanceof BusyError) {
-        Alert.alert(
-          "Transfer in progress",
-          "Another upload or download is already running — try again once it finishes."
-        );
       } else {
-        Alert.alert("Download failed", "This file may no longer be available.");
+        Alert.alert("Download failed", ex.message);
       }
     } finally {
       setDownloading(false);
@@ -139,14 +142,7 @@ export default function FileDetailScreen({ navigation = {}, route = {} }) {
       if (!uri) return;
       await Sharing.shareAsync(uri);
     } catch (ex) {
-      if (ex instanceof BusyError) {
-        Alert.alert(
-          "Transfer in progress",
-          "Another upload or download is already running — try again once it finishes."
-        );
-      } else {
-        Alert.alert("Share failed", "This file may no longer be available.");
-      }
+      Alert.alert("Share failed", ex.message);
     } finally {
       setSharing(false);
     }
@@ -234,10 +230,10 @@ export default function FileDetailScreen({ navigation = {}, route = {} }) {
             <View className="gap-1">
               <View className="flex-row justify-between">
                 <Text size="xs" className="text-secondary">
-                  {activeDownloadRow.status === "paused" ? "Paused" : "Downloading…"}
+                  {DOWNLOAD_LABELS[activeDownloadRow.status]}
                 </Text>
                 <Text size="xs" className="text-secondary">
-                  {activeDownloadRow.progress ?? 0}%
+                  {Math.round(activeDownloadRow.progress ?? 0)}%
                 </Text>
               </View>
               <View className="h-1.5 bg-neutral-subtle rounded-full overflow-hidden">
@@ -247,20 +243,20 @@ export default function FileDetailScreen({ navigation = {}, route = {} }) {
                 />
               </View>
               <View className="flex-row justify-end gap-3">
-                {activeDownloadRow.status === "active" && (
+                {activeDownloadRow.status === "paused" ? null : (
                   <Pressable onPress={handlePauseDownload} className="px-2 py-1">
                     <Text size="xs" className="text-primary">
                       Pause
                     </Text>
                   </Pressable>
                 )}
-                {activeDownloadRow.status === "paused" && (
-                  <Pressable onPress={onDownload} className="px-2 py-1">
+                {activeDownloadRow.status === "paused" ? (
+                  <Pressable onPress={handleResumeDownload} className="px-2 py-1">
                     <Text size="xs" className="text-primary">
                       Resume
                     </Text>
                   </Pressable>
-                )}
+                ) : null}
                 <Pressable onPress={handleStopDownload} className="px-2 py-1">
                   <Text size="xs" className="text-primary">
                     Stop

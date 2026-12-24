@@ -17,6 +17,7 @@
       "permissions": [
         "FOREGROUND_SERVICE",
         "FOREGROUND_SERVICE_DATA_SYNC",
+        "POST_PROMOTED_NOTIFICATIONS",
         "RECEIVE_BOOT_COMPLETED",
         "READ_MEDIA_IMAGES",
         "READ_MEDIA_VIDEO"

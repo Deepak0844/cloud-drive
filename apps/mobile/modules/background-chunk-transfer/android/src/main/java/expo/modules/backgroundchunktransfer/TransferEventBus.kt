@@ -1,19 +1,44 @@
 package expo.modules.backgroundchunktransfer
 
 /**
- * In-process pub/sub between BackgroundChunkTransferService (has the progress data) and
- * BackgroundChunkTransferModule (can call sendEvent to reach JS) — separate classes with no direct
- * reference to each other, but always run in the same process.
+ * In-process pub/sub between [TransferEngine] (has the progress data) and
+ * BackgroundChunkTransferModule (can call sendEvent to reach JS). Nobody listens while JS isn't
+ * running, so every change is written to SQLite before it is sent here.
  */
-object TransferEventBus {
-  var listener: ((Map<String, Any?>) -> Unit)? = null
+internal object TransferEventBus {
+  const val TRANSFER_EVENT = "onTransferEvent"
+  const val QUEUE_EVENT = "onQueueEvent"
 
-  // Mirrors the Service's currentTransferId — lets the Module answer "is this running?"
-  // synchronously (e.g. syncService.js's foreground reconciliation) without risking a second
-  // concurrent coroutine for the same work.
-  var activeTransferId: String? = null
+  @Volatile
+  var listener: ((name: String, event: Map<String, Any?>) -> Unit)? = null
 
-  fun emit(event: Map<String, Any?>) {
-    listener?.invoke(event)
+  fun emitTransfer(
+    row: TransferRow,
+    status: String,
+    progress: Double? = null,
+    cloudFileId: String? = null,
+    localUri: String? = null,
+    errorMessage: String? = null,
+    bytesDone: Long? = null,
+    bytesTotal: Long? = null
+  ) {
+    listener?.invoke(
+      TRANSFER_EVENT,
+      mapOf(
+        "transferId" to row.id,
+        "type" to row.type,
+        "status" to status,
+        "progress" to progress,
+        "cloudFileId" to cloudFileId,
+        "localUri" to localUri,
+        "errorMessage" to errorMessage,
+        "bytesDone" to bytesDone?.toDouble(),
+        "bytesTotal" to bytesTotal?.toDouble()
+      )
+    )
+  }
+
+  fun emitQueue(state: String, reason: String? = null) {
+    listener?.invoke(QUEUE_EVENT, mapOf("state" to state, "reason" to reason))
   }
 }

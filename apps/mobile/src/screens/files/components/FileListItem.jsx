@@ -32,7 +32,7 @@ function TransferProgressBar({ fileId }) {
     let mounted = true;
 
     async function poll() {
-      const rows = await transfersRepository.getByStatus(["active", "pending", "paused"]);
+      const rows = await transfersRepository.getByStatus(["active", "pending", "queued", "paused"]);
       const match = rows.find((r) => r.fileId === fileId);
       if (mounted) setPct(match ? (match.progress ?? 0) : null);
     }

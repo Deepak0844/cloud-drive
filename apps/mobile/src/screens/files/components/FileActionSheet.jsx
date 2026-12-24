@@ -11,7 +11,6 @@ import { useOfflineFiles } from "@hooks/useOfflineFiles";
 
 // Lib
 import backgroundTransfer from "@lib/backgroundTransfer";
-import { BusyError } from "@lib/nativeTransfer";
 import haptics from "@lib/haptics";
 
 // Components
@@ -102,23 +101,15 @@ export default function FileActionSheet({
     setIsDownloading(true);
     try {
       const uri = await backgroundTransfer.download(file.id, file.downloadUrl, file.name);
-      const isMedia = file.mimeType?.startsWith("image/") || file.mimeType?.startsWith("video/");
-      if (isMedia) {
-        await backgroundTransfer.saveToGallery(uri, file.mimeType);
-      }
+      if (uri) await backgroundTransfer.saveToGallery(uri, file.mimeType);
     } catch (ex) {
       if (ex.message === "MEDIA_LIBRARY_PERMISSION_DENIED") {
         Alert.alert(
           "Permission required",
           "Go to Settings → Privacy → Photos and grant access to save downloads to your Gallery."
         );
-      } else if (ex instanceof BusyError) {
-        Alert.alert(
-          "Transfer in progress",
-          "Another upload or download is already running — try again once it finishes."
-        );
       } else {
-        throw ex;
+        Alert.alert("Download failed", ex.message);
       }
     } finally {
       setIsDownloading(false);
@@ -130,21 +121,9 @@ export default function FileActionSheet({
     setIsSharing(true);
     try {
       const uri = await backgroundTransfer.download(file.id, file.downloadUrl, file.name);
-      // download() resolves null when the transfer was paused/cancelled — mirrors
-      // FileDetailScreen.handleShare's guard; without it Sharing.shareAsync(null) throws.
-      if (!uri) {
-        return;
-      }
-      await Sharing.shareAsync(uri);
+      if (uri) await Sharing.shareAsync(uri); // null: the user paused or stopped the download
     } catch (ex) {
-      if (ex instanceof BusyError) {
-        Alert.alert(
-          "Transfer in progress",
-          "Another upload or download is already running — try again once it finishes."
-        );
-      } else {
-        throw ex;
-      }
+      Alert.alert("Share failed", ex.message);
     } finally {
       setIsSharing(false);
       onClose();

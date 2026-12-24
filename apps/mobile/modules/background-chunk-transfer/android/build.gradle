@@ -15,5 +15,7 @@ android {
 }
 
 dependencies {
+  // 1.17.0 is the first version with the Live Update calls
+  implementation "androidx.core:core-ktx:1.17.0"
   implementation "com.squareup.okhttp3:okhttp:4.12.0"
 }

@@ -65,5 +65,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test -w apps/mobile
+      # The app and its Live Activity each compile a copy; with a difference the card stays empty
+      - run: cmp modules/background-chunk-transfer/ios/TransferActivityAttributes.swift targets/transfer-activity/TransferActivityAttributes.swift
+        working-directory: apps/mobile
       - run: npx expo export --platform ios --platform android --output-dir "$RUNNER_TEMP/bundles"
         working-directory: apps/mobile

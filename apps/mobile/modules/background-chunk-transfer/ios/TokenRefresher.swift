@@ -5,19 +5,18 @@ import Foundation
 /// header, response {data: {accessToken, refreshToken}}, both tokens persisted back to the
 /// same Keychain entries JS reads from.
 enum TokenRefresher {
-  enum RefreshError: Error {
-    case noRefreshToken
-    case httpFailure(Int)
-    case malformedResponse
-  }
-
-  static func refresh(session: URLSession, baseUrl: String) throws -> String {
-    guard let refreshToken = SecureStoreReader.readValue(key: "refresh_token") else {
-      throw RefreshError.noRefreshToken
+  /// Calls `completion` on the delegate queue of `session`.
+  static func refresh(
+    session: URLSession, baseUrl: String, completion: @escaping (Result<String, TransferFailure>) -> Void
+  ) {
+    let refreshToken: String
+    switch SecureStoreReader.read(key: "refresh_token") {
+    case .found(let token): refreshToken = token
+    case .missing: return completion(.failure(.signedOut))
+    case .locked: return completion(.failure(.locked))
     }
-
     guard let url = URL(string: "\(baseUrl)/api/v1/auth/refresh") else {
-      throw RefreshError.malformedResponse
+      return completion(.failure(.local(TransferFailure.unknownReason)))
     }
 
     var request = URLRequest(url: url)
@@ -25,37 +24,33 @@ enum TokenRefresher {
     request.setValue("mobile", forHTTPHeaderField: "X-Platform")
     request.setValue(refreshToken, forHTTPHeaderField: "X-Refresh-Token")
 
-    let semaphore = DispatchSemaphore(value: 0)
-    var resultData: Data?
-    var resultResponse: URLResponse?
-    var resultError: Error?
+    session.dataTask(with: request) { data, response, _ in
+      let status = (response as? HTTPURLResponse)?.statusCode
+      if status == 401 || status == 403 {
+        return completion(.failure(.signedOut))
+      }
+      guard let status, (200...299).contains(status), let data,
+            let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+            let payload = json["data"] as? [String: Any],
+            let newAccessToken = payload["accessToken"] as? String,
+            let newRefreshToken = payload["refreshToken"] as? String else {
+        return completion(.failure(.offline))
+      }
 
-    session.dataTask(with: request) { data, response, error in
-      resultData = data
-      resultResponse = response
-      resultError = error
-      semaphore.signal()
+      // Meanwhile the user may have signed out, or JavaScript may have stored newer tokens
+      switch SecureStoreReader.read(key: "refresh_token") {
+      case .missing:
+        return completion(.failure(.signedOut))
+      case .found(let current) where current != refreshToken:
+        guard case .found(let token) = SecureStoreReader.read(key: "access_token") else {
+          return completion(.failure(.signedOut))
+        }
+        return completion(.success(token))
+      default:
+        SecureStoreWriter.writeValue(key: "access_token", value: newAccessToken)
+        SecureStoreWriter.writeValue(key: "refresh_token", value: newRefreshToken)
+        completion(.success(newAccessToken))
+      }
     }.resume()
-    semaphore.wait()
-
-    if let resultError {
-      throw resultError
-    }
-    guard let httpResponse = resultResponse as? HTTPURLResponse, (200...299).contains(httpResponse.statusCode) else {
-      let code = (resultResponse as? HTTPURLResponse)?.statusCode ?? -1
-      throw RefreshError.httpFailure(code)
-    }
-    guard let data = resultData,
-          let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-          let payload = json["data"] as? [String: Any],
-          let newAccessToken = payload["accessToken"] as? String,
-          let newRefreshToken = payload["refreshToken"] as? String else {
-      throw RefreshError.malformedResponse
-    }
-
-    SecureStoreWriter.writeValue(key: "access_token", value: newAccessToken)
-    SecureStoreWriter.writeValue(key: "refresh_token", value: newRefreshToken)
-
-    return newAccessToken
   }
 }

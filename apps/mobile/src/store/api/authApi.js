@@ -16,6 +16,9 @@ import { TimeUtils } from "@shared-utils/utils";
 // Db
 import itemsRepository from "@db/repositories/itemsRepository";
 
+// Lib
+import { claimQueue, releaseQueue } from "@lib/transferOwner";
+
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
@@ -23,6 +26,7 @@ import itemsRepository from "@db/repositories/itemsRepository";
 async function handleAuthSuccess({ data }, dispatch, delayMs = 0) {
   const { accessToken, refreshToken, user } = data.data;
   if (!accessToken || !refreshToken || !user) return;
+  await claimQueue(user.id);
   await TokenStorage.setAccessToken(accessToken);
   await TokenStorage.setRefreshToken(refreshToken);
   await TokenStorage.setRole(user.role);
@@ -90,6 +94,7 @@ const logoutMutation = () => ({
   async onQueryStarted(_arg, { dispatch, queryFulfilled }) {
     try {
       await queryFulfilled;
+      await releaseQueue().catch(() => {}); // the next sign-in empties what is left
       await TokenStorage.clearTokens();
       await itemsRepository.clearAll().catch(() => {});
       dispatch(api.util.resetApiState());
@@ -104,6 +109,15 @@ const getMeQuery = () => ({
   query: () => ({ url: AuthUrls.me, method: HttpMethods.get }),
   transformResponse: (response) => response.data,
   providesTags: [ApiTagTypes.USERS],
+  // Users who were signed in before the queue had an owner
+  async onQueryStarted(_arg, { queryFulfilled }) {
+    try {
+      const { data } = await queryFulfilled;
+      await claimQueue(data._id ?? data.id);
+    } catch {
+      // asked again with the next launch
+    }
+  },
 });
 
 const updateProfileMutation = () => ({

@@ -4,18 +4,22 @@ import android.content.Context
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONException
 import org.json.JSONObject
 import java.io.IOException
 
 /**
- * Mirrors customBaseQuery.js's silent-refresh contract exactly: POST /api/v1/auth/refresh with
+ * Mirrors authSession.js's silent-refresh contract exactly: POST /api/v1/auth/refresh with
  * X-Refresh-Token header, response {data: {accessToken, refreshToken}}, both tokens persisted
  * back to the same SecureStore entries JS reads from.
  */
-object TokenRefresher {
+internal object TokenRefresher {
+  /**
+   * @throws SignedOutException if there is no session, or the server turned it down
+   * @throws IOException if the server could not answer, which says nothing about the session
+   */
   fun refresh(context: Context, httpClient: OkHttpClient, baseUrl: String): String {
-    val refreshToken = SecureStoreReader.readValue(context, "refresh_token")
-      ?: throw IllegalStateException("No refresh token available")
+    val refreshToken = SecureStoreReader.readValue(context, "refresh_token") ?: throw SignedOutException()
 
     val request = Request.Builder()
       .url("$baseUrl/api/v1/auth/refresh")
@@ -25,13 +29,22 @@ object TokenRefresher {
       .build()
 
     httpClient.newCall(request).execute().use { response ->
+      if (response.code == 401 || response.code == 403) {
+        throw SignedOutException()
+      }
       if (!response.isSuccessful) {
         throw IOException("Token refresh failed: HTTP ${response.code}")
       }
-      val body = JSONObject(response.body?.string() ?: "{}")
-      val data = body.getJSONObject("data")
-      val newAccessToken = data.getString("accessToken")
-      val newRefreshToken = data.getString("refreshToken")
+      val data = try {
+        JSONObject(response.body?.string().orEmpty()).getJSONObject("data")
+      } catch (ex: JSONException) {
+        throw IOException("Token refresh failed: unreadable answer")
+      }
+      val newAccessToken = data.optString("accessToken")
+      val newRefreshToken = data.optString("refreshToken")
+      if (newAccessToken.isEmpty() || newRefreshToken.isEmpty()) {
+        throw IOException("Token refresh failed: answer without tokens")
+      }
 
       SecureStoreWriter.writeValue(context, "access_token", newAccessToken)
       SecureStoreWriter.writeValue(context, "refresh_token", newRefreshToken)

@@ -2,88 +2,51 @@ package expo.modules.backgroundchunktransfer
 
 import android.content.ContentValues
 import android.content.Context
-import android.database.sqlite.SQLiteDatabase
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
-import java.util.TimeZone
 
-/**
- * Writes directly to the `transfers` table in the same app.db that expo-sqlite/Drizzle manages on
- * the JS side, so progress survives while JS isn't running. app.db is in rollback-journal mode (not
- * WAL), so writes use a busy timeout and stay single-statement/autocommit to minimize lock contention.
- */
-object SqliteProgressWriter {
-  private const val DB_NAME = "app.db"
-  private const val BUSY_TIMEOUT_MS = 5000
+/** Writes the progress and the result of one transfer. Bulk changes are in [TransferQueue]. */
+internal object SqliteProgressWriter {
+  fun updateProgress(context: Context, transferId: String, progress: Double) =
+    update(context, transferId) { put("progress", progress) }
 
-  private fun nowIso(): String {
-    val fmt = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US)
-    fmt.timeZone = TimeZone.getTimeZone("UTC")
-    return fmt.format(Date())
-  }
-
-  private fun open(context: Context): SQLiteDatabase {
-    // expo-sqlite stores databases under files/SQLite, not the default databases/ dir
-    // (confirmed on-device: /data/data/<pkg>/files/SQLite/app.db).
-    val dbPath = java.io.File(context.filesDir, "SQLite/$DB_NAME")
-    val db = SQLiteDatabase.openDatabase(dbPath.path, null, SQLiteDatabase.OPEN_READWRITE)
-    // PRAGMA busy_timeout returns a result row; Android's execSQL() rejects any statement that does.
-    db.rawQuery("PRAGMA busy_timeout = $BUSY_TIMEOUT_MS", null).use { it.moveToFirst() }
-    return db
-  }
-
-  fun updateProgress(context: Context, transferId: String, progress: Double, uploadedChunks: Int) {
-    open(context).use { db ->
-      val values = ContentValues().apply {
-        put("progress", progress)
-        put("uploaded_chunks", uploadedChunks)
-        put("updated_at", nowIso())
-      }
-      db.update("transfers", values, "id = ?", arrayOf(transferId))
+  fun setUploadId(context: Context, transferId: String, uploadId: String, totalChunks: Int) =
+    update(context, transferId) {
+      put("upload_id", uploadId)
+      put("total_chunks", totalChunks)
+      put("uploaded_chunks", 0)
     }
-  }
 
-  fun markComplete(context: Context, transferId: String) {
-    open(context).use { db ->
-      val values = ContentValues().apply {
-        put("status", "complete")
-        putNull("resume_data")
-        putNull("uploaded_chunks")
-        put("updated_at", nowIso())
-      }
-      db.update("transfers", values, "id = ?", arrayOf(transferId))
+  fun clearUpload(context: Context, transferId: String) =
+    update(context, transferId) {
+      putNull("upload_id")
+      putNull("uploaded_chunks")
     }
-  }
 
-  fun markFailed(context: Context, transferId: String, retryCount: Int) {
-    open(context).use { db ->
-      val values = ContentValues().apply {
-        put("status", "failed")
-        put("retry_count", retryCount)
-        put("updated_at", nowIso())
-      }
-      db.update("transfers", values, "id = ?", arrayOf(transferId))
-    }
-  }
+  fun setUploadedChunks(context: Context, transferId: String, uploadedChunks: Int) =
+    update(context, transferId) { put("uploaded_chunks", uploadedChunks) }
 
-  fun markPaused(context: Context, transferId: String) {
-    open(context).use { db ->
-      val values = ContentValues().apply {
-        put("status", "paused")
-        put("updated_at", nowIso())
-      }
-      db.update("transfers", values, "id = ?", arrayOf(transferId))
-    }
-  }
+  fun setStatus(context: Context, transferId: String, status: String) =
+    update(context, transferId) { put("status", status) }
 
-  fun markCancelled(context: Context, transferId: String) {
-    open(context).use { db ->
-      val values = ContentValues().apply {
-        put("status", "cancelled")
-        put("updated_at", nowIso())
-      }
-      db.update("transfers", values, "id = ?", arrayOf(transferId))
+  fun markComplete(context: Context, transferId: String, cloudFileId: String?) =
+    update(context, transferId) {
+      put("status", TransferStatus.COMPLETE)
+      put("progress", 100.0)
+      if (cloudFileId != null) put("cloud_file_id", cloudFileId)
+      putNull("resume_data")
+      putNull("uploaded_chunks")
+      putNull("error_message")
     }
+
+  fun markFailed(context: Context, transferId: String, errorMessage: String, retryCount: Int) =
+    update(context, transferId) {
+      put("status", TransferStatus.FAILED)
+      put("error_message", errorMessage)
+      put("retry_count", retryCount)
+    }
+
+  private fun update(context: Context, transferId: String, fill: ContentValues.() -> Unit) {
+    val values = ContentValues().apply(fill)
+    values.put("updated_at", TransferDatabase.nowIso())
+    TransferDatabase.use(context, 0) { it.update("transfers", values, "id = ?", arrayOf(transferId)) }
   }
 }

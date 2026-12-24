@@ -1,119 +1,212 @@
-import * as FileSystem from "expo-file-system/legacy";
-import * as Notifications from "expo-notifications";
+import { Platform } from "react-native";
+import * as MediaLibrary from "expo-media-library/legacy";
 import { isAxiosError } from "axios";
 import uuid from "react-native-uuid";
 
 // Db
 import transfersRepository from "@db/repositories/transfersRepository";
+import photoBackupsRepository from "@db/repositories/photoBackupsRepository";
+import Store from "@store";
+
+// Rtk
+import { api } from "@rtkQuery/api";
+
+// Actions
+import { setLastBackupTimestamp } from "@redux-slices/photoBackupSlice";
 
 // Lib
-import backgroundTransfer from "@lib/backgroundTransfer";
-import { getPendingUploadsDir } from "@lib/pendingUploads";
+import nativeTransfer from "@lib/nativeTransfer";
+import pendingUploads from "@lib/pendingUploads";
+import { requestWithAuth } from "@lib/authSession";
 import { canBackUpNow } from "@lib/photoBackupRules";
 import { isPhotoTransfer } from "@lib/photoTransfers";
 
-// Single-flight guard: only one drain loop runs at a time. A trigger arriving mid-drain records that
-// another pass is needed via drainRequested rather than being dropped.
+// Constants
+import { FileUrls } from "@constants/serviceUrls";
+import { ApiTagTypes } from "@constants/generalConstants";
+import { TIMEOUTS } from "@shared-constants";
+
+// Utils
+import { ThrottleUtils } from "@shared-utils/utils";
+
+// Config
+import Config from "@config";
+
+// How many photos wait in the native queue. iOS photos are copied first, which takes storage.
+const MAX_QUEUED_PHOTOS = Platform.select({ ios: 10, default: 200 });
+
+// Single-flight guard: a request during a run is remembered, so a row added at that moment is not missed
 let isDraining = false;
 let drainRequested = false;
+// Set when the server refuses a photo because the storage is full; tried again when the app is opened
+let isStorageFull = false;
 
-function _notify(title, body) {
-  return Notifications.scheduleNotificationAsync({ content: { title, body }, trigger: null });
+// ─── Preparing rows for the native queue ──────────────────────────────────────
+
+/**
+ * Photos on iOS have a ph:// address, which only the photo library can read. Copies such a photo to a
+ * private file first, downloading it from iCloud if needed. The copy is reused if the upload resumes.
+ */
+async function _prepareSource(row) {
+  if (Platform.OS !== "ios" || !isPhotoTransfer(row.id)) return row.dest;
+
+  const copy = await pendingUploads.find(row.id, row.name);
+  if (copy) return copy;
+  const asset = await MediaLibrary.getAssetInfoAsync(row.fileId, { shouldDownloadFromNetwork: true });
+  if (!asset?.localUri) throw new Error(`#_prepareSource :: photo is not available - ${row.fileId}`);
+  return pendingUploads.create(row.id, row.name, asset.localUri.split("#")[0]);
 }
 
 /**
- * Handles an upload that threw.
- *
- * @returns {Promise<"next"|"skipPhotos"|"stop">} what the drain loop should do
+ * The server can have received chunks out of order. The native code continues after the last chunk before the
+ * first gap.
  */
-async function _handleUploadError(row, ex) {
-  const status = ex?.response?.status;
-  const isOffline = isAxiosError(ex) && !ex.response;
-
-  // Nothing is wrong with the file: wait for the connection or the next sign-in
-  if (isOffline || status === 401) {
-    await transfersRepository.updateStatus(row.id, "pending");
-    return "stop";
-  }
-  if (isPhotoTransfer(row.id)) {
-    if (status === 403) {
-      await transfersRepository.updateStatus(row.id, "pending");
-      await _notify("Photo backup paused", "Your cloud storage is full");
-      return "skipPhotos";
-    }
-    // No notification: a large library would send hundreds. Failed photos are retried on next launch.
-    await transfersRepository.markFailed(row.id, (row.retryCount ?? 0) + 1);
-    return "next";
-  }
-  await transfersRepository.markFailed(row.id, (row.retryCount ?? 0) + 1);
-  await _notify("Upload failed", row.name);
-  return "next";
+function _countContiguousChunks(uploadedChunks) {
+  const received = new Set(uploadedChunks);
+  const firstGap = Array.from({ length: received.size }, (_, index) => index).find((index) => !received.has(index));
+  return firstGap ?? received.size;
 }
 
+/**
+ * @returns {Promise<{ uploadId: string|null, uploadedChunks: number|null, fileId?: string }>} where to continue, or
+ *   the id of the file if the server finished this upload after the app stopped waiting for its reply
+ */
+async function _getUploadPosition({ uploadId, uploadedChunks }) {
+  if (!uploadId) return { uploadId: null, uploadedChunks: null };
+  try {
+    const url = `${Config.API_SERVICE_URL}${FileUrls.uploadStatus}?uploadId=${encodeURIComponent(uploadId)}`;
+    const status = (await requestWithAuth({ url })).data.data;
+    if (status.fileId) return { uploadId, uploadedChunks: null, fileId: status.fileId };
+    if (uploadedChunks === null) return { uploadId: null, uploadedChunks: null };
+    return { uploadId, uploadedChunks: _countContiguousChunks(status.uploadedChunks) };
+  } catch (ex) {
+    if (ex.response?.status === 404) return { uploadId: null, uploadedChunks: null }; // the server dropped it
+    throw ex;
+  }
+}
+
+async function _queueUpload(row) {
+  const { fileId, ...position } = await _getUploadPosition(row);
+  if (fileId) {
+    await transfersRepository.markComplete(row.id, fileId);
+    await _finishUpload(row, fileId);
+    return;
+  }
+  const { wifiOnly, chargingOnly } = Store.getState().photoBackup;
+  const isPhoto = isPhotoTransfer(row.id);
+  await transfersRepository.markQueued(row.id, {
+    ...position,
+    dest: await _prepareSource(row),
+    requiresWifi: isPhoto && wifiOnly,
+    requiresCharging: isPhoto && chargingOnly,
+  });
+}
+
+async function _getRowsToQueue() {
+  const files = await transfersRepository.getPendingUploads({ photos: false });
+  if (isStorageFull || !(await canBackUpNow())) return files;
+  const limit = Math.max(0, MAX_QUEUED_PHOTOS - (await transfersRepository.countQueuedPhotos()));
+  return [...files, ...(await transfersRepository.getPendingUploads({ photos: true, limit }))];
+}
+
+/** @returns {Promise<boolean>} false if the rest has to wait for the connection or the next sign-in */
+async function _queueRows(rows) {
+  for (const [index, row] of rows.entries()) {
+    try {
+      await _queueUpload(row);
+    } catch (ex) {
+      const isOffline = isAxiosError(ex) && !ex.response;
+      if (isOffline || ex.response?.status === 401) return false;
+      await transfersRepository.markFailed(row.id, (row.retryCount ?? 0) + 1, "The file could not be read");
+    }
+    // The first file starts while the others are still being prepared
+    if (index === 0) await nativeTransfer.runQueue();
+  }
+  return true;
+}
+
+/** Hands all waiting uploads to the native queue and starts it. The native code uploads without JavaScript. */
 async function drainQueue() {
   if (isDraining) {
-    // Record the request instead of no-op'ing: closes the window where a row committed just as the
-    // loop's final empty query returned would otherwise wait for a later trigger (the "stranded at
-    // 0%" TOCTOU). The outer do/while re-runs for it.
     drainRequested = true;
     return;
   }
   isDraining = true;
-  let skipPhotos = false;
   try {
     do {
       drainRequested = false;
-      // Re-query the next pending row after every upload rather than snapshotting once: the native
-      // engine is single-slot, so a file enqueued mid-flight is rejected "busy" and reset to
-      // "pending", and without this loop nothing would retry it (the "second upload stuck at 0%"
-      // bug). "paused" is excluded — draining it would silently auto-resume and defeat the Pause
-      // button. The backup rules are checked each time, because Wi-Fi can drop between two photos.
-      // eslint-disable-next-line no-constant-condition -- intentional loop, exited via the breaks below
-      while (true) {
-        const includePhotos = !skipPhotos && (await canBackUpNow());
-        const row = await transfersRepository.getNextPendingUpload({ includePhotos });
-        if (!row) break;
-
-        try {
-          await backgroundTransfer.upload(row.id, row.dest, row.name, row.mimeType);
-        } catch (ex) {
-          const next = await _handleUploadError(row, ex);
-          if (next === "stop") break;
-          if (next === "skipPhotos") skipPhotos = true;
-          continue;
-        }
-
-        // A row still "pending" after upload() returned means the engine was busy with a different
-        // transfer — every other outcome moves it off "pending". Break and let the next trigger
-        // resume rather than spinning on the same row.
-        const [after] = await transfersRepository.getById(row.id);
-        if (after?.status === "pending") break;
-      }
+      if (!(await _queueRows(await _getRowsToQueue()))) break;
     } while (drainRequested);
+    // Also without new rows: files that already wait in the queue continue
+    await nativeTransfer.runQueue();
   } finally {
     isDraining = false;
   }
 }
 
-// Strictly-increasing createdAt across enqueues, so files added within the same millisecond (a
-// multi-select batch) still sort in insertion order — plain Date.now() would tie and break the
-// FIFO drain sort. Only createdAt uses this; updatedAt keeps the plain wall-clock value.
+// ─── After an upload ──────────────────────────────────────────────────────────
+
+// During a photo backup, reloading every list after every photo would flood the server
+const _refreshLists = ThrottleUtils.batchCalls(
+  (tags) => Store.dispatch(api.util.invalidateTags(tags)),
+  TIMEOUTS.LIVE_REFRESH_MS
+);
+
+async function _finishUpload(row, cloudFileId) {
+  if (isPhotoTransfer(row.id)) {
+    await photoBackupsRepository.markBackedUp(row.fileId, cloudFileId).catch(() => {});
+    Store.dispatch(setLastBackupTimestamp(Date.now()));
+  }
+  _refreshLists([ApiTagTypes.FILES, ApiTagTypes.FOLDERS, ApiTagTypes.QUOTA]);
+  await pendingUploads.remove(row.id);
+}
+
+/** Does the same for uploads that finished while JavaScript was not running. */
+async function finishMissedUploads() {
+  const finishedIds = await transfersRepository.takeFinishedUploads();
+  if (finishedIds.some(isPhotoTransfer)) {
+    await photoBackupsRepository.reconcileWithTransfers();
+    Store.dispatch(setLastBackupTimestamp(Date.now()));
+  }
+  if (finishedIds.length > 0) {
+    _refreshLists([ApiTagTypes.FILES, ApiTagTypes.FOLDERS, ApiTagTypes.QUOTA]);
+  }
+  const doneIds = await transfersRepository.getDoneIds(await pendingUploads.getTransferIds());
+  await Promise.all(doneIds.map(pendingUploads.remove));
+}
+
+async function _handleTransferEvent({ transferId, type, status, cloudFileId }) {
+  if (type !== "upload") return;
+  if (status === "cancelled") await pendingUploads.remove(transferId);
+  if (status !== "complete") return;
+  const [row] = await transfersRepository.getById(transferId);
+  if (!row) return;
+  await transfersRepository.markComplete(transferId, cloudFileId);
+  await _finishUpload(row, cloudFileId);
+  if (isPhotoTransfer(transferId)) await drainQueue(); // a place for the next photo is free
+}
+
+nativeTransfer.addTransferListener((event) => {
+  _handleTransferEvent(event).catch(() => {}); // finishMissedUploads repeats what failed here
+});
+nativeTransfer.addQueueListener(({ reason }) => {
+  if (reason === "storage-full") isStorageFull = true;
+});
+
+// ─── Adding files ─────────────────────────────────────────────────────────────
+
+// Strictly increasing, so files added within the same millisecond keep their order in the queue
 let lastCreatedAtMs = 0;
-function nextCreatedAt() {
+function _nextCreatedAt() {
   lastCreatedAtMs = Math.max(Date.now(), lastCreatedAtMs + 1);
   return new Date(lastCreatedAtMs).toISOString();
 }
 
 async function enqueue(localUri, fileName, mimeType, folderId = null) {
   const transferId = uuid.v4();
-
-  // Picker libraries hand back a file under Caches — an OS-purgeable directory a paused upload can
-  // outlive, silently breaking Resume. Copying into documentDirectory up front makes the source as
-  // durable as the transfer row; the copy is deleted once the upload completes (see upload()).
-  const destDir = `${getPendingUploadsDir(FileSystem.documentDirectory)}${transferId}`;
-  await FileSystem.makeDirectoryAsync(destDir, { intermediates: true }).catch(() => {});
-  const dest = `${destDir}/${fileName}`;
-  await FileSystem.copyAsync({ from: localUri, to: dest });
+  const createdAt = _nextCreatedAt();
+  // Pickers hand back a file in a cache folder that the system may empty while the upload waits
+  const dest = await pendingUploads.create(transferId, fileName, localUri);
 
   await transfersRepository.upsertTransfer({
     id: transferId,
@@ -124,15 +217,22 @@ async function enqueue(localUri, fileName, mimeType, folderId = null) {
     dest,
     mimeType,
     folderId,
-    createdAt: nextCreatedAt(),
-    updatedAt: new Date().toISOString(),
+    createdAt,
+    updatedAt: createdAt,
   });
 
-  // Fire-and-forget: kick the drain without awaiting, so a multi-select batch inserts every row
-  // promptly instead of blocking each enqueue on the previous upload. drainQueue is single-flight.
-  drainQueue().catch(() => {});
+  // Not awaited, so that all files of a selection are added promptly. A new file ends a pause of the queue.
+  nativeTransfer
+    .resumeQueue()
+    .then(drainQueue)
+    .catch(() => {});
 }
 
-const uploadQueue = { enqueue, drainQueue };
+/** Allows photos again after the storage was full. */
+function retryPhotos() {
+  isStorageFull = false;
+}
+
+const uploadQueue = { enqueue, drainQueue, finishMissedUploads, retryPhotos };
 
 export default uploadQueue;

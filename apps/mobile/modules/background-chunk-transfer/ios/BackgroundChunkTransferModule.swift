@@ -1,41 +1,64 @@
 import ExpoModulesCore
 
+struct TransferConfiguration: Record {
+  @Field
+  var baseUrl: String = ""
+}
+
 public class BackgroundChunkTransferModule: Module {
   public func definition() -> ModuleDefinition {
     Name("BackgroundChunkTransfer")
 
-    Events("onTransferEvent")
+    Events("onTransferEvent", "onQueueEvent")
 
     OnCreate {
-      TransferEventBus.listener = { [weak self] event in self?.sendEvent("onTransferEvent", event) }
+      TransferEventBus.transferListener = { [weak self] event in self?.sendEvent("onTransferEvent", event) }
+      TransferEventBus.queueListener = { [weak self] event in self?.sendEvent("onQueueEvent", event) }
     }
 
     OnDestroy {
-      TransferEventBus.listener = nil
+      TransferEventBus.transferListener = nil
+      TransferEventBus.queueListener = nil
     }
 
-    Function("ping") { () -> String in
-      "pong"
+    Function("configure") { (configuration: TransferConfiguration) in
+      TransferQueue.baseUrl = configuration.baseUrl
     }
 
-    Function("getActiveTransferId") { () -> String? in
-      TransferEventBus.activeTransferId
+    Function("isQueuePaused") { () -> Bool in
+      TransferQueue.isPaused
     }
 
-    Function("startUpload") { (options: StartUploadOptions) in
-      BackgroundChunkTransferManager.shared.startUpload(UploadParams(options: options))
+    AsyncFunction("getActiveTransferId") { (promise: Promise) in
+      BackgroundChunkTransferManager.shared.getActiveTransferId { promise.resolve($0) }
     }
 
-    Function("startDownload") { (options: StartDownloadOptions) in
-      BackgroundChunkTransferManager.shared.startDownload(DownloadParams(options: options))
+    AsyncFunction("runQueue") { (promise: Promise) in
+      BackgroundChunkTransferManager.shared.runQueue { promise.resolve() }
     }
 
-    Function("pause") { (transferId: String) in
-      BackgroundChunkTransferManager.shared.pause(transferId: transferId)
+    AsyncFunction("pauseQueue") { (promise: Promise) in
+      BackgroundChunkTransferManager.shared.pauseQueue { promise.resolve() }
     }
 
-    Function("cancel") { (transferId: String) in
-      BackgroundChunkTransferManager.shared.cancel(transferId: transferId)
+    AsyncFunction("resumeQueue") { (promise: Promise) in
+      BackgroundChunkTransferManager.shared.resumeQueue { promise.resolve() }
+    }
+
+    AsyncFunction("pause") { (id: String, promise: Promise) in
+      BackgroundChunkTransferManager.shared.pause(id: id) { promise.resolve() }
+    }
+
+    AsyncFunction("resume") { (id: String, promise: Promise) in
+      BackgroundChunkTransferManager.shared.resume(ids: [id]) { promise.resolve() }
+    }
+
+    AsyncFunction("cancel") { (id: String, promise: Promise) in
+      BackgroundChunkTransferManager.shared.cancel(id: id) { promise.resolve() }
+    }
+
+    AsyncFunction("cancelAll") { (includePhotos: Bool, promise: Promise) in
+      BackgroundChunkTransferManager.shared.cancelAll(includePhotos: includePhotos) { promise.resolve() }
     }
   }
 }

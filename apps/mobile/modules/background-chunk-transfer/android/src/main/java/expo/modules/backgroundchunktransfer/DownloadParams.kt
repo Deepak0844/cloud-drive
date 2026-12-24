@@ -1,32 +1,13 @@
 package expo.modules.backgroundchunktransfer
 
-import android.content.Intent
+import java.io.File
 
-data class DownloadParams(
-  val transferId: String,
-  val fileId: String,
-  val url: String,
-  val destPath: String,
-  val fileName: String,
-  val baseUrl: String
-) {
-  companion object {
-    fun fromIntent(intent: Intent): DownloadParams? {
-      val transferId = intent.getStringExtra("transferId") ?: return null
-      val fileId = intent.getStringExtra("fileId") ?: return null
-      val url = intent.getStringExtra("url") ?: return null
-      val destPath = intent.getStringExtra("destPath") ?: return null
-      val fileName = intent.getStringExtra("fileName") ?: return null
-      val baseUrl = intent.getStringExtra("baseUrl") ?: return null
+/** Where a download comes from and goes to. */
+internal class DownloadParams(row: TransferRow) {
+  val url = row.url
+  val destUri = row.dest
+  val destFile = localFile(row.dest)
 
-      return DownloadParams(
-        transferId = transferId,
-        fileId = fileId,
-        url = url,
-        destPath = destPath,
-        fileName = fileName,
-        baseUrl = baseUrl
-      )
-    }
-  }
+  /** The length of this file is the resume position, there is no separate bookkeeping. */
+  val partFile = File("${destFile.path}.part")
 }

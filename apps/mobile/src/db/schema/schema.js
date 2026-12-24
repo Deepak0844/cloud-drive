@@ -14,7 +14,9 @@ export const transfers = sqliteTable("transfers", {
   id: text("id").primaryKey(),
   fileId: text("file_id").notNull(),
   type: text("type").notNull(), // 'upload' | 'download'
-  status: text("status").notNull(), // 'pending' | 'active' | 'paused' | 'complete' | 'failed'
+  // 'pending' (JavaScript prepares it) | 'queued' (native code may take it) | 'active' | 'paused' | 'complete' |
+  // 'failed' | 'cancelled'
+  status: text("status").notNull(),
   name: text("name").notNull(),
   url: text("url"),
   dest: text("dest"),
@@ -26,6 +28,10 @@ export const transfers = sqliteTable("transfers", {
   uploadedChunks: integer("uploaded_chunks"),
   totalChunks: integer("total_chunks"),
   retryCount: integer("retry_count").default(0),
+  errorMessage: text("error_message"),
+  cloudFileId: text("cloud_file_id"),
+  requiresWifi: integer("requires_wifi").default(0),
+  requiresCharging: integer("requires_charging").default(0),
   createdAt: text("created_at").notNull(),
   updatedAt: text("updated_at").notNull(),
 });
