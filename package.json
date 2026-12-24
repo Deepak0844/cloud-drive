@@ -40,7 +40,7 @@
     "turbo": "^2.8.1"
   },
   "engines": {
-    "node": ">=18"
+    "node": ">=22"
   },
   "packageManager": "npm@10.9.4",
   "workspaces": [

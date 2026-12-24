@@ -9,7 +9,6 @@ A self-hosted personal cloud storage application with file management, photo org
 - **File management** — upload, download, rename, move, copy, and organise files into folders
 - **Chunked uploads** — large files upload in resumable chunks with MIME magic-byte verification
 - **Photo library** — automatic categorisation, EXIF metadata extraction, HEIC/HEIF conversion
-- **Face recognition** — face detection and grouping powered by face-api.js and TensorFlow.js
 - **Video streaming** — on-demand HLS session transcoding with per-segment caching; AVI, MKV, and HEVC transcoded server-side; MP4 Fast-Start optimisation on upload
 - **Audio playback** — music metadata and album art extraction; HLS session transcoding for AAC, WMA, AIFF, and other non-native formats; direct in-browser playback for MP3, FLAC, WAV, OGG, and Opus
 - **Trash** — soft-delete with configurable expiry (default 30 days)
@@ -39,19 +38,18 @@ A self-hosted personal cloud storage application with file management, photo org
 
 ### Backend (`apps/server`)
 
-| Layer             | Technology                         |
-| ----------------- | ---------------------------------- |
-| Runtime           | Node.js 22 (ES Modules)            |
-| Framework         | Express 4                          |
-| Database          | MongoDB 7 via Mongoose             |
-| Auth              | JWT (httpOnly cookies), bcryptjs   |
-| File processing   | sharp, ffmpeg, canvas, heic-decode |
-| AI / ML           | TensorFlow.js (Node), face-api.js  |
-| Real-time         | Socket.io                          |
-| Email             | Nodemailer                         |
-| Push              | Expo Server SDK                    |
-| Schema validation | Zod                                |
-| Logging           | Pino + pino-pretty                 |
+| Layer             | Technology                       |
+| ----------------- | -------------------------------- |
+| Runtime           | Node.js 22 (ES Modules)          |
+| Framework         | Express 4                        |
+| Database          | MongoDB 7 via Mongoose           |
+| Auth              | JWT (httpOnly cookies), bcryptjs |
+| File processing   | sharp, ffmpeg, heic-decode       |
+| Real-time         | Socket.io                        |
+| Email             | Nodemailer                       |
+| Push              | Expo Server SDK                  |
+| Schema validation | Zod                              |
+| Logging           | Pino + pino-pretty               |
 
 ### Infrastructure
 

@@ -22,10 +22,6 @@ import config from "#config/env.js";
 import { setupTests, teardownTests, resetTests } from "#test-helpers/db.helper.js";
 import { createTestUser, getAuthHeader } from "#test-helpers/auth.helper.js";
 
-jest.mock("../../services/faceService.js", () => ({
-  detectFaces: jest.fn().mockResolvedValue({}),
-}));
-
 jest.setTimeout(30000);
 
 // ─── HLS test fixtures ──────────────────────────────────────────────────────────
@@ -117,7 +113,11 @@ async function segExists(fileId, idx) {
 }
 
 /** Creates a user with a real wrapped DEK and an AES-256-CTR encrypted media file on disk. */
-async function createEncryptedFixture(email, plaintextPath, { mimeType = "video/x-matroska", category = "video", name = "movie.mkv" } = {}) {
+async function createEncryptedFixture(
+  email,
+  plaintextPath,
+  { mimeType = "video/x-matroska", category = "video", name = "movie.mkv" } = {}
+) {
   const { plaintextKey, wrappedKey } = CryptoUtils.generateAndWrapUserKey();
   const user = await createTestUser({ email, encryption_key_wrapped: wrappedKey });
 
@@ -189,7 +189,6 @@ describe("Advanced Media API", () => {
         metadata: { width: 1920, height: 1080 },
         gps: { lat: 12.9716, lng: 77.5946 },
         taken_at: new Date(),
-        encryption_iv: "iv1",
       });
 
       const res = await request(app).get("/api/v1/files").set(authHeader).expect(200);
@@ -215,7 +214,6 @@ describe("Advanced Media API", () => {
           album: "Test Album",
           title: "Test Song",
         },
-        encryption_iv: "iv2",
       });
 
       const res = await request(app).get("/api/v1/files").set(authHeader).expect(200);

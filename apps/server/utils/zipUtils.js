@@ -9,7 +9,7 @@
 import fs from "fs";
 
 // Third-party modules
-import archiver from "archiver";
+import { ZipArchive } from "archiver";
 
 // Utils
 import logger from "#utils/logger.js";
@@ -27,7 +27,7 @@ import CryptoUtils from "#utils/cryptoUtils.js";
  */
 function createZipStream(items, outputStream) {
   return new Promise((resolve, reject) => {
-    const archive = archiver("zip", { zlib: { level: 5 } });
+    const archive = new ZipArchive({ zlib: { level: 5 } });
 
     archive.on("error", (err) => {
       logger.error("[ZIP] Archiver error:", err.message);
