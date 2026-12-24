@@ -27,6 +27,9 @@ import logger from "#utils/logger.js";
 // were introduced, so uploads already in progress can still be resumed.
 const UPLOAD_ID_SUFFIX = /^(?:\d{13}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/;
 
+// An upload that has received nothing for this long no longer reserves quota
+const ACTIVE_UPLOAD_MS = 60 * 60 * 1000;
+
 // ─── Private helpers ───────────────────────────────────────────────────────────
 
 /**
@@ -56,23 +59,69 @@ function resolveChunkDir(userId, uploadId) {
 }
 
 /**
- * Reads totalChunks from the meta.json written at init time.
- * Returns null if the file is absent or unparseable (non-fatal).
+ * Reads the declared upload shape from the meta.json written at init time.
+ * A field is null if absent or unparseable (non-fatal); older sessions have no fileSize.
  *
  * @param {string} chunkDir
- * @returns {Promise<number|null>}
+ * @returns {Promise<{ totalChunks: number|null, fileSize: number|null }>}
  */
 async function readMeta(chunkDir) {
   const metaPath = path.join(chunkDir, "meta.json");
+  const empty = { totalChunks: null, fileSize: null };
   if (!fs.existsSync(metaPath)) {
-    return null;
+    return empty;
   }
   try {
     const meta = JSON.parse(await fs.promises.readFile(metaPath, "utf-8"));
-    return typeof meta.totalChunks === "number" ? meta.totalChunks : null;
+    return {
+      totalChunks: typeof meta.totalChunks === "number" ? meta.totalChunks : null,
+      fileSize: typeof meta.fileSize === "number" ? meta.fileSize : null,
+    };
   } catch {
-    return null; // non-fatal
+    return empty; // non-fatal
   }
+}
+
+/**
+ * Rejects a chunk that cannot belong to the declared file, so a small declared size cannot be used
+ * to fill the disk. Every chunk but the last is full, so a chunk is always smaller than
+ * fileSize / (totalChunks - 1).
+ *
+ * @param {{ totalChunks: number|null, fileSize: number|null }} meta
+ * @param {number} chunkIndex
+ * @param {number} chunkLength
+ */
+function assertChunkInBounds({ totalChunks, fileSize }, chunkIndex, chunkLength) {
+  if (totalChunks === null || fileSize === null) {
+    return;
+  }
+  const maxChunkLength = totalChunks === 1 ? fileSize : fileSize / (totalChunks - 1);
+  if (chunkIndex >= totalChunks || chunkLength > maxChunkLength) {
+    throw new AppError(ErrorMessages.CHUNK_OUT_OF_BOUNDS, HttpStatus.BAD_REQUEST);
+  }
+}
+
+/**
+ * Sums the declared size of the user's uploads that received data recently. Abandoned uploads stop
+ * counting after ACTIVE_UPLOAD_MS, so they do not block new ones until the cleanup job runs.
+ *
+ * @param {string} userId
+ * @returns {Promise<number>}
+ */
+async function getActiveUploadBytes(userId) {
+  const chunksDir = FileService.getChunksDir(userId);
+  const sessions = await fs.promises.readdir(chunksDir).catch(() => []);
+  const sizes = await Promise.all(
+    sessions.map(async (session) => {
+      const chunkDir = path.join(chunksDir, session);
+      const stats = await fs.promises.stat(chunkDir).catch(() => null);
+      if (!stats || Date.now() - stats.mtimeMs > ACTIVE_UPLOAD_MS) {
+        return 0;
+      }
+      return (await readMeta(chunkDir)).fileSize ?? 0;
+    })
+  );
+  return sizes.reduce((total, size) => total + size, 0);
 }
 
 /**
@@ -100,7 +149,7 @@ function listChunkFiles(chunkDir) {
  * @returns {Promise<{ uploadId: string, totalChunks: number }>}
  */
 async function initUpload(userId, fileSize, totalChunks) {
-  const hasQuota = await FileService.checkQuota(userId, fileSize);
+  const hasQuota = await FileService.checkQuota(userId, fileSize + (await getActiveUploadBytes(userId)));
   if (!hasQuota) {
     throw new AppError(ErrorMessages.QUOTA_EXCEEDED, HttpStatus.FORBIDDEN);
   }
@@ -109,7 +158,7 @@ async function initUpload(userId, fileSize, totalChunks) {
   const chunkDir = path.join(FileService.getChunksDir(userId), uploadId);
 
   await fs.promises.mkdir(chunkDir, { recursive: true });
-  await fs.promises.writeFile(path.join(chunkDir, "meta.json"), JSON.stringify({ totalChunks }));
+  await fs.promises.writeFile(path.join(chunkDir, "meta.json"), JSON.stringify({ totalChunks, fileSize }));
 
   return { uploadId, totalChunks };
 }
@@ -131,6 +180,8 @@ async function saveChunk(userId, uploadId, chunkIndex, chunkBuffer, chunkHash) {
 
   const chunkDir = resolveChunkDir(userId, uploadId);
   const idx = parseInt(chunkIndex, 10);
+  assertChunkInBounds(await readMeta(chunkDir), idx, chunkBuffer.length);
+
   const chunkPath = path.join(chunkDir, `chunk_${idx}`);
 
   await fs.promises.writeFile(chunkPath, chunkBuffer);
@@ -157,7 +208,7 @@ async function saveChunk(userId, uploadId, chunkIndex, chunkBuffer, chunkHash) {
  */
 async function getUploadStatus(userId, uploadId) {
   const chunkDir = resolveChunkDir(userId, uploadId);
-  const totalChunks = await readMeta(chunkDir);
+  const { totalChunks } = await readMeta(chunkDir);
 
   const uploadedChunks = listChunkFiles(chunkDir).map((f) => parseInt(f.split("_")[1], 10));
 
@@ -175,7 +226,7 @@ async function getUploadStatus(userId, uploadId) {
 async function assembleAndFinalize(userId, uploadId, { name, folderId, mimeType, totalSize }) {
   const chunkDir = resolveChunkDir(userId, uploadId);
   await FolderUtils.assertFolderOwned(userId, folderId);
-  const expectedTotalChunks = await readMeta(chunkDir);
+  const { totalChunks: expectedTotalChunks } = await readMeta(chunkDir);
   const chunks = listChunkFiles(chunkDir);
 
   // Verify chunk presence

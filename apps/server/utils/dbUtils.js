@@ -157,7 +157,8 @@ async function restoreRecursive(type, id, userId) {
  */
 async function permanentDeleteRecursive(type, id, userId) {
   if (type === ItemTypes.FILE) {
-    const file = await File.findOne({ _id: id, user: userId });
+    // Deleting the record first means only one of several concurrent calls frees the quota
+    const file = await File.findOneAndDelete({ _id: id, user: userId });
     if (file) {
       // Remove all physical files associated with this record
       safeUnlink(file.storage_path);
@@ -169,15 +170,12 @@ async function permanentDeleteRecursive(type, id, userId) {
       // Purge any cached HLS segments for this file
       await HlsCacheUtils.purgeFileCache(config.NAS_STORAGE_PATH, file._id.toString());
 
-      // Atomically decrement quota — $max:0 prevents going negative in a single operation
-      // Decrement quota — fetch current value first to avoid aggregation pipeline syntax
-      const userDoc = await User.findById(userId).select("used_bytes");
-      if (userDoc) {
-        const newUsedBytes = Math.max((userDoc.used_bytes || 0) - (file.size_bytes || 0), 0);
-        await User.findByIdAndUpdate(userId, { $set: { used_bytes: newUsedBytes } });
-      }
-
-      await file.deleteOne();
+      // Decrement in one database operation so parallel deletes cannot overwrite each other
+      await User.updateOne(
+        { _id: userId },
+        [{ $set: { used_bytes: { $max: [0, { $subtract: ["$used_bytes", file.size_bytes || 0] }] } } }],
+        { updatePipeline: true }
+      );
     }
   } else if (type === ItemTypes.FOLDER) {
     // 1. Delete all files in this folder

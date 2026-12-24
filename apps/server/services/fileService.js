@@ -152,7 +152,8 @@ async function recalculateUsedBytes(userId) {
   const userBefore = await User.findById(userId).select("used_bytes quota_bytes");
 
   const result = await File.aggregate([
-    { $match: { user: new mongoose.Types.ObjectId(userId), is_deleted: false } },
+    // Trashed files stay on disk and only free their space when permanently deleted
+    { $match: { user: new mongoose.Types.ObjectId(userId) } },
     { $group: { _id: null, total: { $sum: "$size_bytes" } } },
   ]);
 
