@@ -6,6 +6,7 @@ import { forgotPassword, resetPassword, updatePassword } from "#controllers/pass
 
 // Middleware
 import { protect } from "#middlewares/auth.js";
+import passwordAttemptLimiter from "#middlewares/passwordAttemptLimiter.js";
 import validate from "#middlewares/validate.js";
 
 // Schemas
@@ -30,7 +31,7 @@ router.put("/reset-password", validate(resetPasswordSchema), resetPassword);
 
 // Protected routes
 router.get("/me", protect, getMe);
-router.put("/me", protect, validate(updateProfileSchema), updateProfile);
-router.put("/password", protect, validate(updatePasswordSchema), updatePassword);
+router.put("/me", protect, validate(updateProfileSchema), passwordAttemptLimiter, updateProfile);
+router.put("/password", protect, validate(updatePasswordSchema), passwordAttemptLimiter, updatePassword);
 
 export default router;

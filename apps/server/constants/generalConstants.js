@@ -88,6 +88,7 @@ export const ErrorMessages = {
   MEDIA_METADATA_FAILED: "Could not read media file metadata",
   INVALID_SEGMENT: "Invalid segment identifier",
   PLAYBACK_TYPE_UNSUPPORTED: "Playback info is only available for video and audio files",
+  TOO_MANY_PASSWORD_ATTEMPTS: "Too many attempts with a wrong password, please try again after 15 minutes",
   CSRF_INVALID: "Invalid or missing CSRF token",
 };
 
@@ -145,6 +146,9 @@ export const NotificationMessages = {
   NEW_LOGIN_TITLE: "New login to your Cloud Drive account",
   NEW_LOGIN_BODY:
     "We noticed a new login to your Cloud Drive account. If this was you, you can safely ignore this email. If you did not log in, please reset your password immediately and contact support.",
+  EMAIL_CHANGED_TITLE: "Your Cloud Drive email address was changed",
+  EMAIL_CHANGED_BODY:
+    "Your account now uses a different email address. If you did not make this change, please contact support immediately.",
   TRASH_EMAIL_SUBJECT: "Your storage has been optimized 🧹",
 };
 
