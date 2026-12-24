@@ -68,6 +68,7 @@ export const ErrorMessages = {
   THUMBNAIL_FAILED: "Thumbnail generation failed",
   THUMBNAIL_NOT_AVAILABLE: "Thumbnail not available",
   FOLDER_ALREADY_EXISTS: "Folder with this name already exists",
+  NAME_ALREADY_EXISTS: "An item with this name already exists",
   ALREADY_PENDING_REQUEST: "You already have a pending quota request",
   TOKEN_EXPIRED: "Your session has expired, please log in again",
   FILE_TYPE_NOT_ALLOWED: "This file type is not allowed",

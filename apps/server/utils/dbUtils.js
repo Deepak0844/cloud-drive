@@ -20,6 +20,7 @@ import { ErrorMessages } from "#constants/generalConstants.js";
 import { ItemTypes } from "@shared-constants/constants";
 
 // Utils
+import FolderUtils from "#utils/folderUtils.js";
 import logger from "#utils/logger.js";
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -127,6 +128,9 @@ async function restoreRecursive(type, id, userId) {
     updateData.folder = newParent;
   } else {
     updateData.parent = newParent;
+    if (item.is_deleted) {
+      updateData.name = await FolderUtils.getUniqueFolderName(userId, newParent, item.name);
+    }
   }
 
   await model.updateOne({ _id: id, user: userId }, updateData);
@@ -199,6 +203,8 @@ async function permanentDeleteRecursive(type, id, userId) {
  * Recursively copies an item and its descendants
  */
 async function copyRecursive(type, id, targetFolderId, userId) {
+  await FolderUtils.assertFolderOwned(userId, targetFolderId);
+
   if (type === ItemTypes.FILE) {
     const sourceFile = await File.findOne({ _id: id, user: userId });
     if (!sourceFile) {
@@ -310,7 +316,7 @@ async function copyRecursive(type, id, targetFolderId, userId) {
     // Create new folder
     const newFolder = await Folder.create({
       user: userId,
-      name: `${sourceFolder.name} (Copy)`,
+      name: await FolderUtils.getUniqueFolderName(userId, targetFolderId, `${sourceFolder.name} (Copy)`),
       parent: targetFolderId || null,
       path: sourceFolder.path,
     });
@@ -338,6 +344,8 @@ async function copyRecursive(type, id, targetFolderId, userId) {
  * Prevents circular folder moves by checking the full ancestor chain.
  */
 async function moveItem(type, id, targetFolderId, userId) {
+  await FolderUtils.assertFolderOwned(userId, targetFolderId);
+
   if (type === ItemTypes.FILE) {
     const file = await File.findOneAndUpdate(
       { _id: id, user: userId },

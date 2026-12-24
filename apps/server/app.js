@@ -48,6 +48,9 @@ app.set("trust proxy", Env.TRUST_PROXY_HOPS);
 // Base URL for API routes
 const baseUrl = "/api/v1";
 
+// MongoDB error code for a unique index violation
+const MONGO_DUPLICATE_KEY = 11000;
+
 // Connect to MongoDB (skip during testing as tests handle their own connection)
 if (Env.NODE_ENV !== "test") {
   connectToDatabase();
@@ -186,8 +189,11 @@ app.use((_req, _res, next) => {
 
 // error handler
 app.use((err, req, res, _next) => {
-  const statusCode = err.status || err.statusCode || HttpStatus.INTERNAL_SERVER_ERROR;
-  const message = err.message || ErrorMessages.SERVER_ERROR;
+  const isDuplicate = err.code === MONGO_DUPLICATE_KEY;
+  const statusCode = isDuplicate
+    ? HttpStatus.CONFLICT
+    : err.status || err.statusCode || HttpStatus.INTERNAL_SERVER_ERROR;
+  const message = isDuplicate ? ErrorMessages.NAME_ALREADY_EXISTS : err.message || ErrorMessages.SERVER_ERROR;
 
   // Log error
   logger.error(`${statusCode} - ${message} - ${req.originalUrl} - ${req.method} - ${req.ip}`);

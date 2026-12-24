@@ -17,6 +17,7 @@ import { ErrorMessages } from "#constants/generalConstants.js";
 
 // Utils
 import { AppError } from "#utils/errorUtils.js";
+import FolderUtils from "#utils/folderUtils.js";
 import MimeUtils from "#utils/mimeUtils.js";
 import logger from "#utils/logger.js";
 
@@ -173,6 +174,7 @@ async function getUploadStatus(userId, uploadId) {
  */
 async function assembleAndFinalize(userId, uploadId, { name, folderId, mimeType, totalSize }) {
   const chunkDir = resolveChunkDir(userId, uploadId);
+  await FolderUtils.assertFolderOwned(userId, folderId);
   const expectedTotalChunks = await readMeta(chunkDir);
   const chunks = listChunkFiles(chunkDir);
 

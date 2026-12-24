@@ -1,5 +1,51 @@
+// Third-party modules
+import mongoose from "mongoose";
+
 // Models
 import Folder from "#models/Folder.js";
+
+// Constants
+import { ErrorMessages } from "#constants/generalConstants.js";
+import { HttpStatus } from "@shared-constants/constants";
+
+// Utils
+import { AppError } from "#utils/errorUtils.js";
+
+/**
+ * Ensures a destination folder belongs to the user and is not in the trash.
+ *
+ * @param {string} userId
+ * @param {string|null|undefined} folderId  Empty (or the form value "null") means the root
+ * @returns {Promise<void>}
+ */
+export async function assertFolderOwned(userId, folderId) {
+  if (!folderId || folderId === "null") {
+    return;
+  }
+  const isValid = mongoose.isValidObjectId(folderId);
+  if (!isValid || !(await Folder.exists({ _id: folderId, user: userId, is_deleted: false }))) {
+    throw new AppError(ErrorMessages.FOLDER_NOT_FOUND, HttpStatus.NOT_FOUND);
+  }
+}
+
+/**
+ * Returns the name itself, or "name (1)", "name (2)"... if the parent already has an active folder
+ * called that.
+ *
+ * @param {string} userId
+ * @param {string|null} parentId
+ * @param {string} name
+ * @returns {Promise<string>}
+ */
+export async function getUniqueFolderName(userId, parentId, name) {
+  let candidate = name;
+  let counter = 1;
+  while (await Folder.exists({ user: userId, parent: parentId || null, name: candidate, is_deleted: false })) {
+    candidate = `${name} (${counter})`;
+    counter += 1;
+  }
+  return candidate;
+}
 
 /**
  * Generate breadcrumbs for a folder by traversing up the hierarchy
@@ -12,7 +58,7 @@ export async function generateBreadcrumbs(folder) {
 
   // Traverse up the folder hierarchy
   while (currentParentId) {
-    const parent = await Folder.findById(currentParentId);
+    const parent = await Folder.findOne({ _id: currentParentId, user: folder.user });
     if (!parent) {
       break;
     }
@@ -108,6 +154,8 @@ export async function getAncestorIds(folderId) {
 
 // Exports
 const FolderUtils = {
+  assertFolderOwned,
+  getUniqueFolderName,
   generateBreadcrumbs,
   calculateFolderPath,
   validateFolderHierarchy,

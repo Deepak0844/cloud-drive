@@ -24,6 +24,7 @@ import {
 import logger from "#utils/logger.js";
 import FormatUtils from "#utils/formatUtils.js";
 import FileUtils from "#utils/fileUtils.js";
+import FolderUtils from "#utils/folderUtils.js";
 import MetadataService from "#services/metadataService.js";
 import CryptoUtils from "#utils/cryptoUtils.js";
 import MediaUtils from "#utils/mediaUtils.js";
@@ -591,6 +592,13 @@ async function finalizeUploadedFile({
 }
 
 async function processUpload(userId, folderId, fileObj) {
+  try {
+    await FolderUtils.assertFolderOwned(userId, folderId);
+  } catch (ex) {
+    FileUtils.cleanupFile(fileObj.path);
+    throw ex;
+  }
+
   const hasQuota = await checkQuota(userId, fileObj.size);
   if (!hasQuota) {
     FileUtils.cleanupFile(fileObj.path);

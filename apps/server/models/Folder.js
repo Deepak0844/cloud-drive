@@ -58,8 +58,12 @@ const folderSchema = new mongoose.Schema(
 );
 
 // Indexes
-// Unique constraint: a user cannot have two folders with the same name in the same parent
-folderSchema.index({ name: 1, user: 1, parent: 1 }, { unique: true });
+// Unique constraint: a user cannot have two folders with the same name in the same parent.
+// Trashed folders are excluded, so their names can be used again.
+folderSchema.index(
+  { name: 1, user: 1, parent: 1 },
+  { name: "unique_active_folder_name", unique: true, partialFilterExpression: { is_deleted: false } }
+);
 // Most folder queries filter on { user, is_deleted } — this compound index is essential
 folderSchema.index({ user: 1, is_deleted: 1 });
 // Browsing a folder's immediate children (the dominant read pattern)
