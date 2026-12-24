@@ -1,18 +1,16 @@
-// Constants
-import { QUERY_PARAMS_KEYS } from "@shared-constants/constants";
-
 // Hooks
 import { useInfiniteScroll } from "@shared-hooks";
 
-export function useInfinitePaging({ hasNext, isLoading, page, setPage, updateParams }) {
+/**
+ * Loads the next page of an infinite query when the returned ref scrolls into view.
+ *
+ * @param {{ hasNextPage: boolean, isFetching: boolean, fetchNextPage: () => void }} query
+ */
+export function useInfinitePaging({ hasNextPage = false, isFetching = false, fetchNextPage = () => {} }) {
   const { loaderRef } = useInfiniteScroll({
-    hasNext: hasNext || false,
-    isLoading,
-    onLoadMore: () => {
-      const nextPage = page + 1;
-      setPage(nextPage);
-      updateParams({ [QUERY_PARAMS_KEYS.PAGE_NO]: nextPage });
-    },
+    hasNext: hasNextPage,
+    isLoading: isFetching,
+    onLoadMore: fetchNextPage,
   });
 
   return { loaderRef };

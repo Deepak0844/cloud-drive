@@ -4,7 +4,10 @@ import { Copy, Trash2, Download, Move } from "lucide-react";
 import { motion } from "framer-motion";
 
 // Services (RTK Query hooks)
-import { useGetFolderContentsQuery, useGetFolderDetailsQuery } from "@services/api/folderApi";
+import { useGetFolderContentsInfiniteQuery, useGetFolderDetailsQuery } from "@services/api/folderApi";
+
+// Utils
+import { PagingUtils } from "@shared-utils/utils";
 
 // Constants
 import { QUERY_PARAMS_KEYS, DefaultSort } from "@shared-constants/constants";
@@ -50,7 +53,7 @@ function MyFilesView() {
 
   // Custom & shared hooks
   const { clearSelection, selectedItems, toggleSelect: toggleSelectBase } = useSelectableItems();
-  const { advancedFilters, debouncedSearch, page, pageSize, searchParams, setSearchParams, setPage, updateParams } =
+  const { advancedFilters, debouncedSearch, pageSize, searchParams, setSearchParams, updateParams } =
     useListPageParams();
 
   // Derived / computed variables
@@ -63,12 +66,13 @@ function MyFilesView() {
     data: contentsData,
     isLoading: isContentsLoading,
     isFetching: isContentsFetching,
-  } = useGetFolderContentsQuery({
+    hasNextPage,
+    fetchNextPage,
+  } = useGetFolderContentsInfiniteQuery({
     folderId: currentFolderId,
     search: debouncedSearch || undefined,
     sortBy: sortBy,
     sortOrder: sortOrder,
-    pg: page,
     ps: pageSize,
     ...advancedFilters,
   });
@@ -81,19 +85,12 @@ function MyFilesView() {
   );
 
   // Derived / computed variables
-  const folders = contentsData?.folders || [];
-  const files = contentsData?.files || [];
+  const folders = PagingUtils.flattenPages(contentsData, "folders");
+  const files = PagingUtils.flattenPages(contentsData, "files");
   const breadcrumbs = currentFolderId === ROOT_FOLDER_ID ? [] : detailsData?.breadcrumbs || [];
-  const paginationData = contentsData?.pagination || {};
 
   // Custom & shared hooks (continued)
-  const { loaderRef } = useInfinitePaging({
-    hasNext: paginationData?.hasNext || false,
-    isLoading: isContentsFetching,
-    page,
-    setPage,
-    updateParams,
-  });
+  const { loaderRef } = useInfinitePaging({ hasNextPage, isFetching: isContentsFetching, fetchNextPage });
 
   const {
     renameItem,
@@ -226,7 +223,7 @@ function MyFilesView() {
             files={files}
             isContentsLoading={isContentsLoading}
             isContentsFetching={isContentsFetching}
-            paginationData={paginationData}
+            hasNextPage={hasNextPage}
             loaderRef={loaderRef}
             viewMode={viewMode}
             selectedItems={selectedItems}

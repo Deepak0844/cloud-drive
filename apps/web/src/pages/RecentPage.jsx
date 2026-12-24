@@ -5,7 +5,7 @@ import { Download, History } from "lucide-react";
 import { motion } from "framer-motion";
 
 // Services (RTK Query hooks)
-import { useGetRecentFilesQuery, useTouchFileMutation } from "@services/api/fileApi";
+import { useGetRecentFilesInfiniteQuery, useTouchFileMutation } from "@services/api/fileApi";
 
 // Constants
 import { ApiBasePath, BulkServiceUrls } from "@constants/serviceUrls";
@@ -13,7 +13,7 @@ import { VIEW_MODES, TIME_LABELS } from "@constants/uiConstants";
 import { ItemTypes } from "@shared-constants/constants";
 
 // Utils
-import { FileUtils } from "@shared-utils/utils";
+import { FileUtils, PagingUtils } from "@shared-utils/utils";
 import { ensureCsrfToken } from "@utils/csrfUtils";
 
 // Components
@@ -40,7 +40,7 @@ export default function RecentPage() {
   const [previewFile, setPreviewFile] = useState(null);
   const [viewMode, setViewMode] = useState(VIEW_MODES.GRID);
   const { clearSelection, selectedItems, toggleSelect } = useSelectableItems();
-  const { advancedFilters, debouncedSearch, page, pageSize, setPage, updateParams } = useListPageParams();
+  const { advancedFilters, debouncedSearch, pageSize, updateParams } = useListPageParams();
 
   // RTK Query hooks
   const [touchFile] = useTouchFileMutation();
@@ -49,28 +49,21 @@ export default function RecentPage() {
     data: recentData,
     isLoading,
     isFetching,
-  } = useGetRecentFilesQuery({
-    pg: page,
+    hasNextPage,
+    fetchNextPage,
+  } = useGetRecentFilesInfiniteQuery({
     ps: pageSize,
     search: debouncedSearch || undefined,
     ...advancedFilters,
   });
 
   // Custom & shared hooks
-  const { loaderRef } = useInfinitePaging({
-    hasNext: recentData?.pagination?.hasNext || false,
-    isLoading: isFetching,
-    page,
-    setPage,
-    updateParams,
-  });
+  const { loaderRef } = useInfinitePaging({ hasNextPage, isFetching, fetchNextPage });
 
   const { handleToggleFileFavorite, isFileFavoriting } = useFavoriteActions();
 
   // Derived / computed variables
-  const paginationData = recentData?.pagination || {};
-  const allItems = recentData?.items || [];
-  const filteredItems = allItems;
+  const filteredItems = useMemo(() => PagingUtils.flattenPages(recentData), [recentData]);
 
   const timeGroups = useMemo(() => {
     const today = new Date();
@@ -219,7 +212,7 @@ export default function RecentPage() {
                   <Loader size={20} />
                   <span className="text-label-tertiary text-xs font-medium">Loading more items...</span>
                 </>
-              ) : paginationData?.hasNext ? (
+              ) : hasNextPage ? (
                 <span className="text-label-tertiary text-xs italic opacity-60">Scroll for more</span>
               ) : (
                 <span className="text-label-tertiary text-xs italic opacity-40">No more items to show</span>

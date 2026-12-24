@@ -3,13 +3,16 @@ import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Copy, Trash2, Move, Star, Download } from "lucide-react";
 
+// Utils
+import { PagingUtils } from "@shared-utils/utils";
+
 // Constants
 import PageUrls from "@constants/pageUrls";
 import { VIEW_MODES } from "@constants/uiConstants";
 import { ItemTypes } from "@shared-constants/constants";
 
 // Services (RTK Query hooks)
-import { useGetFilesQuery } from "@services/api/fileApi";
+import { useGetFilesInfiniteQuery } from "@services/api/fileApi";
 import { useGetFoldersQuery } from "@services/api/folderApi";
 
 // Hooks
@@ -41,43 +44,30 @@ function FavoritesPage() {
   const [viewMode, setViewMode] = useState(VIEW_MODES.GRID);
 
   const { clearSelection, selectedItems, toggleSelect } = useSelectableItems();
-  const { advancedFilters, debouncedSearch, page, pageSize, setPage, updateParams } = useListPageParams();
+  const { advancedFilters, debouncedSearch, pageSize, updateParams } = useListPageParams();
 
-  const {
-    data: foldersData,
-    isLoading: foldersLoading,
-    isFetching: foldersFetching,
-  } = useGetFoldersQuery({
+  // The server returns every favorite folder at once; only the files are paged
+  const { data: foldersData, isLoading: foldersLoading } = useGetFoldersQuery({
     isFavorite: "true",
     search: debouncedSearch || undefined,
-    pg: page,
-    ps: pageSize,
   });
 
   const {
     data: filesData,
     isLoading: filesLoading,
-    isFetching: filesFetching,
-  } = useGetFilesQuery({
+    isFetching: isFetchingMore,
+    hasNextPage,
+    fetchNextPage,
+  } = useGetFilesInfiniteQuery({
     isFavorite: "true",
     search: debouncedSearch || undefined,
-    pg: page,
     ps: pageSize,
   });
 
-  const hasNextPage = filesData?.pagination?.hasNext || foldersData?.pagination?.hasNext || false;
-  const isFetchingMore = filesFetching || foldersFetching;
-
-  const { loaderRef } = useInfinitePaging({
-    hasNext: hasNextPage,
-    isLoading: isFetchingMore,
-    page,
-    setPage,
-    updateParams,
-  });
+  const { loaderRef } = useInfinitePaging({ hasNextPage, isFetching: isFetchingMore, fetchNextPage });
 
   const folders = foldersData?.items || [];
-  const files = filesData?.items || [];
+  const files = PagingUtils.flattenPages(filesData);
   const isLoading = foldersLoading || filesLoading;
 
   const {

@@ -20,7 +20,6 @@ export const DefaultPagination = {
  * Query Parameter Keys
  */
 export const QUERY_PARAMS_KEYS = {
-  PAGE_NO: "pn",
   PAGE_SIZE: "ps",
   SEARCH: "q",
   SORT_BY: "sb",
@@ -43,6 +42,7 @@ export const TIMEOUTS = {
   TOAST_MS: 3000,
   TOAST_PERSIST_MS: 5000,
   NOTIFICATION_POLL_MS: 60000,
+  LIVE_REFRESH_MS: 10000,
   DOUBLE_CLICK_MS: 250,
 };
 

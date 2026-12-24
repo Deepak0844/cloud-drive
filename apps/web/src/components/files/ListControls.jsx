@@ -4,7 +4,7 @@ import React from "react";
 import { LayoutGrid, List, Filter } from "lucide-react";
 
 // Constants
-import { DefaultPagination, QUERY_PARAMS_KEYS } from "@shared-constants/constants";
+import { QUERY_PARAMS_KEYS } from "@shared-constants/constants";
 import { VIEW_MODES } from "@constants/uiConstants";
 
 // Utils
@@ -62,7 +62,6 @@ export default function ListControls({
                     [QUERY_PARAMS_KEYS.MIN_SIZE]: filters.minSize,
                     [QUERY_PARAMS_KEYS.MAX_SIZE]: filters.maxSize,
                     [QUERY_PARAMS_KEYS.TAG]: filters.tag,
-                    [QUERY_PARAMS_KEYS.PAGE_NO]: DefaultPagination.pageNumber,
                   })
                 }
                 onClear={() =>
@@ -73,7 +72,6 @@ export default function ListControls({
                     [QUERY_PARAMS_KEYS.MIN_SIZE]: null,
                     [QUERY_PARAMS_KEYS.MAX_SIZE]: null,
                     [QUERY_PARAMS_KEYS.TAG]: null,
-                    [QUERY_PARAMS_KEYS.PAGE_NO]: DefaultPagination.pageNumber,
                   })
                 }
                 trigger={
@@ -116,7 +114,6 @@ export default function ListControls({
                   [QUERY_PARAMS_KEYS.MIN_SIZE]: filters.minSize,
                   [QUERY_PARAMS_KEYS.MAX_SIZE]: filters.maxSize,
                   [QUERY_PARAMS_KEYS.TAG]: filters.tag,
-                  [QUERY_PARAMS_KEYS.PAGE_NO]: DefaultPagination.pageNumber,
                 })
               }
               onClear={() =>
@@ -127,7 +124,6 @@ export default function ListControls({
                   [QUERY_PARAMS_KEYS.MIN_SIZE]: null,
                   [QUERY_PARAMS_KEYS.MAX_SIZE]: null,
                   [QUERY_PARAMS_KEYS.TAG]: null,
-                  [QUERY_PARAMS_KEYS.PAGE_NO]: DefaultPagination.pageNumber,
                 })
               }
               trigger={
