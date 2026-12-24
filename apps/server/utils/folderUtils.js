@@ -2,6 +2,7 @@
 import mongoose from "mongoose";
 
 // Models
+import File from "#models/File.js";
 import Folder from "#models/Folder.js";
 
 // Constants
@@ -152,8 +153,33 @@ export async function getAncestorIds(folderId) {
   return ancestors;
 }
 
+/**
+ * Counts the direct children (files and subfolders) of several folders with two queries.
+ *
+ * @param {string} userId
+ * @param {object[]} folders
+ * @param {{ is_deleted: boolean }} filter
+ * @returns {Promise<Map<string, number>>} folder id → number of items; empty folders are missing
+ */
+async function countChildren(userId, folders, { is_deleted }) {
+  const ids = folders.map((folder) => folder._id);
+  const countBy = (model, parentField) =>
+    model.aggregate([
+      { $match: { user: new mongoose.Types.ObjectId(String(userId)), [parentField]: { $in: ids }, is_deleted } },
+      { $group: { _id: `$${parentField}`, count: { $sum: 1 } } },
+    ]);
+  const [files, subfolders] =
+    ids.length > 0 ? await Promise.all([countBy(File, "folder"), countBy(Folder, "parent")]) : [[], []];
+
+  return [...files, ...subfolders].reduce(
+    (counts, { _id, count }) => counts.set(String(_id), (counts.get(String(_id)) ?? 0) + count),
+    new Map()
+  );
+}
+
 // Exports
 const FolderUtils = {
+  countChildren,
   assertFolderOwned,
   getUniqueFolderName,
   generateBreadcrumbs,

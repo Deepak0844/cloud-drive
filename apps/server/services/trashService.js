@@ -16,6 +16,7 @@ import config from "#config/env.js";
 
 // Utils
 import DbUtils from "#utils/dbUtils.js";
+import FolderUtils from "#utils/folderUtils.js";
 import FormatUtils from "#utils/formatUtils.js";
 import logger from "#utils/logger.js";
 import { applyAdvancedFilters, escapeRegex } from "#utils/filterUtils.js";
@@ -53,18 +54,12 @@ async function getTrashItems(userId, query) {
     paginateQuery(File, fileQueryPaginated, { pg, ps, sort: "-deleted_at -_id" }),
   ]);
 
-  // Dynamically resolve itemCount for each folder
-  const foldersWithCount = await Promise.all(
-    folders.map(async (folder) => {
-      const fileCount = await File.countDocuments({ folder: folder._id, is_deleted: true });
-      const subfolderCount = await Folder.countDocuments({ parent: folder._id, is_deleted: true });
-      return {
-        ...folder.toObject(),
-        id: folder._id,
-        itemCount: fileCount + subfolderCount,
-      };
-    })
-  );
+  const counts = await FolderUtils.countChildren(userId, folders, { is_deleted: true });
+  const foldersWithCount = folders.map((folder) => ({
+    ...folder.toObject(),
+    id: folder._id,
+    itemCount: counts.get(folder.id) ?? 0,
+  }));
 
   return {
     folders: foldersWithCount,

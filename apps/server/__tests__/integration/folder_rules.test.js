@@ -7,7 +7,7 @@ import app from "#app";
 import Folder from "#models/Folder.js";
 
 // Config
-import { dropLegacyFolderNameIndex } from "#config/db.js";
+import { dropReplacedIndexes } from "#config/db.js";
 
 // Helpers
 import { setupTests, teardownTests, resetTests } from "#test-helpers/db.helper.js";
@@ -81,14 +81,14 @@ describe("Folder names and ownership", () => {
     expect(second.body.data.name).toBe("Docs (Copy) (1)");
   });
 
-  it("test_dropLegacyFolderNameIndex_oldIndexPresent_dropsItAndIsRepeatable", async () => {
+  it("test_dropReplacedIndexes_oldIndexPresent_dropsItAndIsRepeatable", async () => {
     await Folder.collection.createIndex(
       { name: 1, user: 1, parent: 1 },
       { name: "name_1_user_1_parent_1", unique: true }
     );
 
-    await dropLegacyFolderNameIndex();
-    await dropLegacyFolderNameIndex();
+    await dropReplacedIndexes();
+    await dropReplacedIndexes();
 
     const names = (await Folder.collection.indexes()).map((index) => index.name);
     expect(names).not.toContain("name_1_user_1_parent_1");

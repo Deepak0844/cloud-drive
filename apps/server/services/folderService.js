@@ -120,15 +120,12 @@ async function getFolderContents(userId, folderId, queryParams) {
       .limit(ps);
   }
 
-  const foldersWithCount = await Promise.all(
-    folders.map(async (folder) => {
-      const [fileCount, subfolderCount] = await Promise.all([
-        File.countDocuments({ folder: folder._id, is_deleted: false }),
-        Folder.countDocuments({ parent: folder._id, is_deleted: false }),
-      ]);
-      return { ...folder.toObject(), id: folder._id, itemCount: fileCount + subfolderCount };
-    })
-  );
+  const counts = await FolderUtils.countChildren(userId, folders, { is_deleted: false });
+  const foldersWithCount = folders.map((folder) => ({
+    ...folder.toObject(),
+    id: folder._id,
+    itemCount: counts.get(folder.id) ?? 0,
+  }));
 
   return {
     folders: foldersWithCount,
