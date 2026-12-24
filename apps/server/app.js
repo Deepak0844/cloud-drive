@@ -19,6 +19,7 @@ import { HttpStatus } from "@shared-constants/constants";
 
 // Utils
 import CronUtils from "#utils/cronUtils.js";
+import { toClientError } from "#utils/errorUtils.js";
 import logger from "#utils/logger.js";
 import ResponseUtils from "#utils/responseUtils.js";
 
@@ -47,9 +48,6 @@ app.set("trust proxy", Env.TRUST_PROXY_HOPS);
 
 // Base URL for API routes
 const baseUrl = "/api/v1";
-
-// MongoDB error code for a unique index violation
-const MONGO_DUPLICATE_KEY = 11000;
 
 // Connect to MongoDB (skip during testing as tests handle their own connection)
 if (Env.NODE_ENV !== "test") {
@@ -84,7 +82,7 @@ app.use(
       if (!origin || allowedOrigins.includes(origin)) {
         callback(null, true);
       } else {
-        callback(new Error(`CORS: Origin '${origin}' not allowed`));
+        callback(createError(HttpStatus.FORBIDDEN, `CORS: Origin '${origin}' not allowed`));
       }
     },
     credentials: true,
@@ -189,19 +187,15 @@ app.use((_req, _res, next) => {
 
 // error handler
 app.use((err, req, res, _next) => {
-  const isDuplicate = err.code === MONGO_DUPLICATE_KEY;
-  const statusCode = isDuplicate
-    ? HttpStatus.CONFLICT
-    : err.status || err.statusCode || HttpStatus.INTERNAL_SERVER_ERROR;
-  const message = isDuplicate ? ErrorMessages.NAME_ALREADY_EXISTS : err.message || ErrorMessages.SERVER_ERROR;
-
-  // Log error
-  logger.error(`${statusCode} - ${message} - ${req.originalUrl} - ${req.method} - ${req.ip}`);
-  if (err.stack && Env.NODE_ENV !== "production") {
-    logger.error(err.stack);
+  const { status, message, errors } = toClientError(err);
+  const summary = `${status} - ${message} - ${req.originalUrl} - ${req.method} - ${req.ip}`;
+  if (status >= HttpStatus.INTERNAL_SERVER_ERROR) {
+    logger.error(summary, err);
+  } else {
+    logger.warn(summary);
   }
 
-  ResponseUtils.error(res, message, statusCode, err.errors || []);
+  ResponseUtils.error(res, message, status, errors);
 });
 
 export default app;

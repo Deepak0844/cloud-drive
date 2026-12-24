@@ -1,13 +1,15 @@
 // Utils
 import ResponseUtils from "#utils/responseUtils.js";
 import DbUtils from "#utils/dbUtils.js";
+import { toClientError } from "#utils/errorUtils.js";
+import logger from "#utils/logger.js";
 
 // Services
 import SocketService from "#services/socketService.js";
 
 // Constants
-import { ErrorMessages, SocketEvents } from "#constants/generalConstants.js";
-import { BulkActions } from "@shared-constants/constants";
+import { SocketEvents } from "#constants/generalConstants.js";
+import { BulkActions, HttpStatus } from "@shared-constants/constants";
 
 // Middleware
 import asyncHandler from "#middlewares/asyncHandler.js";
@@ -48,7 +50,13 @@ export const handleBulkOperation = asyncHandler(async (req, res) => {
     if (outcome.status === "fulfilled") {
       results.success.push(outcome.value);
     } else {
-      results.errors.push({ id: items[idx].id, error: outcome.reason?.message ?? ErrorMessages.UNKNOWN_ERROR });
+      const { reason } = outcome;
+      const { id } = items[idx];
+      const { status, message } = toClientError(reason);
+      if (status >= HttpStatus.INTERNAL_SERVER_ERROR) {
+        logger.error(`[Bulk ${action}] Failed for item ${id}:`, reason);
+      }
+      results.errors.push({ id, error: message });
     }
   });
 

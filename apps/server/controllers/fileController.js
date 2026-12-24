@@ -360,10 +360,10 @@ export const getHlsPlaylist = asyncHandler(async (req, res) => {
   const { duration } = mediaInfo;
   if (!duration || duration <= 0) {
     // No known duration => cannot build a fixed segment grid (rare: corrupt or streaming-only
-    // container). 503 + Retry-After; there is no HttpStatus.SERVICE_UNAVAILABLE constant.
+    // container). 503 + Retry-After.
     logger.warn(`[HLS Playlist] Unknown duration for ${fileId} — cannot build HLS grid`);
     res.set("Retry-After", "2");
-    return ResponseUtils.error(res, ErrorMessages.MEDIA_METADATA_FAILED, 503);
+    return ResponseUtils.error(res, ErrorMessages.MEDIA_METADATA_FAILED, HttpStatus.SERVICE_UNAVAILABLE);
   }
 
   const segDur = HlsConfig.SEGMENT_DURATION;

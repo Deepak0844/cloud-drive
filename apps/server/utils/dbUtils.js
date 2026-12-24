@@ -17,9 +17,10 @@ import config from "#config/env.js";
 
 // Constants
 import { ErrorMessages } from "#constants/generalConstants.js";
-import { ItemTypes } from "@shared-constants/constants";
+import { HttpStatus, ItemTypes } from "@shared-constants/constants";
 
 // Utils
+import { AppError } from "#utils/errorUtils.js";
 import FolderUtils from "#utils/folderUtils.js";
 import logger from "#utils/logger.js";
 
@@ -212,7 +213,7 @@ async function copyRecursive(type, id, targetFolderId, userId) {
     // Check quota
     const canUpload = await FileService.checkQuota(userId, sourceFile.size_bytes);
     if (!canUpload) {
-      throw new Error(ErrorMessages.QUOTA_EXCEEDED);
+      throw new AppError(ErrorMessages.QUOTA_EXCEEDED, HttpStatus.FORBIDDEN);
     }
 
     const uniqueName = await FileService.getUniqueFilename(userId, targetFolderId, sourceFile.original_name);
@@ -308,7 +309,7 @@ async function copyRecursive(type, id, targetFolderId, userId) {
 
     // Prevent copying a folder into itself or its own descendant
     if (await isDescendant(id, targetFolderId, userId)) {
-      throw new Error(ErrorMessages.INVALID_MOVE);
+      throw new AppError(ErrorMessages.INVALID_MOVE, HttpStatus.BAD_REQUEST);
     }
 
     // Create new folder
@@ -354,7 +355,7 @@ async function moveItem(type, id, targetFolderId, userId) {
   } else if (type === ItemTypes.FOLDER) {
     // Prevent moving into itself or any of its own descendants
     if (await isDescendant(id, targetFolderId, userId)) {
-      throw new Error(ErrorMessages.INVALID_MOVE);
+      throw new AppError(ErrorMessages.INVALID_MOVE, HttpStatus.BAD_REQUEST);
     }
     const folder = await Folder.findOneAndUpdate(
       { _id: id, user: userId },

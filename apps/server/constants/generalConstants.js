@@ -88,7 +88,6 @@ export const ErrorMessages = {
   MEDIA_METADATA_FAILED: "Could not read media file metadata",
   INVALID_SEGMENT: "Invalid segment identifier",
   PLAYBACK_TYPE_UNSUPPORTED: "Playback info is only available for video and audio files",
-  UNKNOWN_ERROR: "Unknown error",
   CSRF_INVALID: "Invalid or missing CSRF token",
 };
 
