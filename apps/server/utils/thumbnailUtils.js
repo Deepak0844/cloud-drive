@@ -12,10 +12,10 @@ import fsPromises from "fs/promises";
 import path from "path";
 
 // Third-party modules
-import heicConvert from "heic-convert";
 import sharp from "sharp";
 
 // Utils
+import HeicUtils from "#utils/heicUtils.js";
 import logger from "#utils/logger.js";
 import {
   resolvedFfmpegPath,
@@ -32,14 +32,16 @@ import { MediaProcessing } from "#constants/generalConstants.js";
 const {
   THUMBNAIL_SIZE,
   THUMBNAIL_JPEG_QUALITY,
-  HEIC_CONVERT_QUALITY,
   FFMPEG_MAX_BUFFER,
   FFMPEG_TIMEOUT_MS,
+  THUMBNAIL_TOOL_TIMEOUT_MS,
   MIN_VALID_JPEG_BYTES,
   VIDEO_SEEK_FRACTION,
   VIDEO_SEEK_MIN_S,
   VIDEO_SEEK_MAX_S,
 } = MediaProcessing;
+
+const TOOL_OPTIONS = { maxBuffer: FFMPEG_MAX_BUFFER, timeout: THUMBNAIL_TOOL_TIMEOUT_MS, killSignal: "SIGKILL" };
 
 // ─── Image Thumbnails ──────────────────────────────────────────────────────────
 
@@ -51,7 +53,7 @@ function extractRawImageFrame(sourcePath, destPath) {
     execFile(
       resolvedFfmpegPath,
       ["-y", "-i", sourcePath, "-vframes", "1", "-q:v", "2", "-f", "mjpeg", destPath],
-      { maxBuffer: FFMPEG_MAX_BUFFER },
+      TOOL_OPTIONS,
       (err, _stdout, stderr) => {
         if (err) {
           reject(new Error(`RAW extraction failed: ${err.message}\n${stderr}`));
@@ -85,9 +87,8 @@ async function generateImageThumbnail(sourcePath, destPath, userKey, iv) {
     // ── HEIC/HEIF ────────────────────────────────────────────────────────────
     if (HEIC_FORMATS.has(ext)) {
       logger.debug(`[Thumbnail] HEIC/HEIF detected: ${sourcePath}`);
-      const inputBuffer = await fsPromises.readFile(unencryptedSource);
-      const jpegBuffer = await heicConvert({ buffer: inputBuffer, format: "JPEG", quality: HEIC_CONVERT_QUALITY });
-      await sharp(jpegBuffer)
+      const image = await HeicUtils.openHeicFile(unencryptedSource);
+      await image
         .resize(THUMBNAIL_SIZE, THUMBNAIL_SIZE, { fit: "cover", withoutEnlargement: false })
         .toFormat("jpeg", { quality: THUMBNAIL_JPEG_QUALITY })
         .toFile(destPath);
@@ -243,7 +244,7 @@ function runVideoThumbnailAttempt(unencryptedPath, destPath, seekSeconds, withSc
     }
     args.push("-i", unencryptedPath, "-vframes", "1", "-q:v", "2", "-vf", vf, "-f", "mjpeg", destPath);
 
-    execFile(resolvedFfmpegPath, args, { maxBuffer: FFMPEG_MAX_BUFFER }, (err, _stdout, stderr) => {
+    execFile(resolvedFfmpegPath, args, TOOL_OPTIONS, (err, _stdout, stderr) => {
       if (err) {
         reject(
           new Error(
@@ -362,7 +363,7 @@ function generateAudioWaveform(sourcePath, destPath) {
       destPath,
     ];
 
-    execFile(resolvedFfmpegPath, args, { maxBuffer: FFMPEG_MAX_BUFFER }, (err, _stdout, stderr) => {
+    execFile(resolvedFfmpegPath, args, TOOL_OPTIONS, (err, _stdout, stderr) => {
       if (err) {
         logger.error(`[FFMPEG] Waveform error: ${err.message}\n${stderr.slice(-300)}`);
         reject(new Error(`Waveform generation failed: ${err.message}`));

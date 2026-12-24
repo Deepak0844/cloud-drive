@@ -240,10 +240,15 @@ export const MediaProcessing = {
   THUMBNAIL_SIZE: 300,
   // sharp JPEG quality (0-100)
   THUMBNAIL_JPEG_QUALITY: 85,
-  // heic-convert quality (0-1 float)
-  HEIC_CONVERT_QUALITY: 0.85,
+  // JPEG quality (0-100) for the full-size preview of a HEIC photo
+  HEIC_PREVIEW_QUALITY: 80,
+  MAX_CONCURRENT_THUMBNAILS: 2,
+  // A file whose thumbnail failed is not tried again for this long (ms)
+  THUMBNAIL_RETRY_MS: 60 * 60 * 1000,
   // Maximum stdout buffer for execFile ffmpeg calls (10 MB)
   FFMPEG_MAX_BUFFER: 10 * 1024 * 1024,
+  // A program or worker that makes a thumbnail is stopped after this long, so it cannot block the others
+  THUMBNAIL_TOOL_TIMEOUT_MS: 2 * 60 * 1000,
   // Timeout for external thumbnailer processes (ms)
   FFMPEG_TIMEOUT_MS: 15000,
   // Minimum size (bytes) for a JPEG to be considered valid (rejects black frames)

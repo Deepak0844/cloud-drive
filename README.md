@@ -39,19 +39,19 @@ A self-hosted personal cloud storage application with file management, photo org
 
 ### Backend (`apps/server`)
 
-| Layer             | Technology                          |
-| ----------------- | ----------------------------------- |
-| Runtime           | Node.js 22 (ES Modules)             |
-| Framework         | Express 4                           |
-| Database          | MongoDB 7 via Mongoose              |
-| Auth              | JWT (httpOnly cookies), bcryptjs    |
-| File processing   | sharp, ffmpeg, canvas, heic-convert |
-| AI / ML           | TensorFlow.js (Node), face-api.js   |
-| Real-time         | Socket.io                           |
-| Email             | Nodemailer                          |
-| Push              | Expo Server SDK                     |
-| Schema validation | Zod                                 |
-| Logging           | Pino + pino-pretty                  |
+| Layer             | Technology                         |
+| ----------------- | ---------------------------------- |
+| Runtime           | Node.js 22 (ES Modules)            |
+| Framework         | Express 4                          |
+| Database          | MongoDB 7 via Mongoose             |
+| Auth              | JWT (httpOnly cookies), bcryptjs   |
+| File processing   | sharp, ffmpeg, canvas, heic-decode |
+| AI / ML           | TensorFlow.js (Node), face-api.js  |
+| Real-time         | Socket.io                          |
+| Email             | Nodemailer                         |
+| Push              | Expo Server SDK                    |
+| Schema validation | Zod                                |
+| Logging           | Pino + pino-pretty                 |
 
 ### Infrastructure
 

@@ -6,6 +6,7 @@ import { pipeline } from "stream/promises";
 // Services
 import FileService from "#services/fileService.js";
 import SocketService from "#services/socketService.js";
+import ThumbnailService from "#services/thumbnailService.js";
 
 // Constants
 import {
@@ -16,6 +17,7 @@ import {
   SocketActions,
   CacheDurations,
   HlsConfig,
+  MediaProcessing,
 } from "#constants/generalConstants.js";
 import { HttpStatus, ItemTypes, FileCategories } from "@shared-constants/constants";
 
@@ -27,6 +29,7 @@ import ResponseUtils from "#utils/responseUtils.js";
 import MediaUtils from "#utils/mediaUtils.js";
 import StreamingUtils from "#utils/streamingUtils.js";
 import CryptoUtils from "#utils/cryptoUtils.js";
+import HeicUtils from "#utils/heicUtils.js";
 import IntegrityUtils from "#utils/integrityUtils.js";
 import HlsCacheUtils from "#utils/hlsCacheUtils.js";
 import HlsSessionUtils from "#utils/hlsSessionUtils.js";
@@ -55,6 +58,7 @@ export const uploadFile = asyncHandler(async (req, res) => {
     fileId: file._id,
     folderId: req.body.folderId,
   });
+  ThumbnailService.prepareThumbnail(req.user.id, file.id); // in the background
 
   return ResponseUtils.success(res, file, HttpStatus.CREATED);
 });
@@ -104,7 +108,7 @@ export const getFilePreview = asyncHandler(async (req, res) => {
 
   // ── Thumbnail request ────────────────────────────────────────────────────────
   if (isThumbnail) {
-    const thumb = await FileService.getOrGenerateThumbnail(file, plaintextKey, iv);
+    const thumb = await ThumbnailService.getThumbnail(file, plaintextKey, iv);
     if (!thumb) {
       return res.status(HttpStatus.ACCEPTED).send("");
     }
@@ -159,14 +163,14 @@ export const getFilePreview = asyncHandler(async (req, res) => {
 
     if (isHeic) {
       try {
-        const encryptedBuffer = await fs.promises.readFile(file.storage_path);
-        const decipher = CryptoUtils.getDecipherStream(plaintextKey, iv);
-        const decryptedBuffer = Buffer.concat([decipher.update(encryptedBuffer), decipher.final()]);
-        const heicConvert = (await import("heic-convert")).default;
-        const outputBuffer = await heicConvert({ buffer: decryptedBuffer, format: "JPEG", quality: 0.8 });
+        const image = await HeicUtils.openHeic(fileId, async () => {
+          const decipher = CryptoUtils.getDecipherStream(plaintextKey, iv);
+          return Buffer.concat([decipher.update(await fs.promises.readFile(file.storage_path)), decipher.final()]);
+        });
+        const outputBuffer = await image.jpeg({ quality: MediaProcessing.HEIC_PREVIEW_QUALITY }).toBuffer();
         res.set("Content-Type", "image/jpeg");
         res.set("Cache-Control", `private, max-age=${CacheDurations.ONE_HOUR}`);
-        return res.send(Buffer.from(outputBuffer));
+        return res.send(outputBuffer);
       } catch (err) {
         logger.error(`[Preview] HEIC conversion failed for ${fileId}: ${err.message}`);
       }
