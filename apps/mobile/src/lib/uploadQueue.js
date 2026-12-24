@@ -7,6 +7,7 @@ import transfersRepository from "@db/repositories/transfersRepository";
 
 // Lib
 import backgroundTransfer from "@lib/backgroundTransfer";
+import { getPendingUploadsDir } from "@lib/pendingUploads";
 
 // Single-flight guard: only one drain loop runs at a time. A trigger arriving mid-drain records that
 // another pass is needed via drainRequested rather than being dropped.
@@ -76,7 +77,7 @@ async function enqueue(localUri, fileName, mimeType, folderId = null) {
   // Picker libraries hand back a file under Caches — an OS-purgeable directory a paused upload can
   // outlive, silently breaking Resume. Copying into documentDirectory up front makes the source as
   // durable as the transfer row; the copy is deleted once the upload completes (see upload()).
-  const destDir = `${FileSystem.documentDirectory}pending-uploads/${transferId}`;
+  const destDir = `${getPendingUploadsDir(FileSystem.documentDirectory)}${transferId}`;
   await FileSystem.makeDirectoryAsync(destDir, { intermediates: true }).catch(() => {});
   const dest = `${destDir}/${fileName}`;
   await FileSystem.copyAsync({ from: localUri, to: dest });

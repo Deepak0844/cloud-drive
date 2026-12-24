@@ -9,6 +9,7 @@ import uuid from "react-native-uuid";
 // Lib
 import nativeTransfer, { BusyError } from "@lib/nativeTransfer";
 import { totalChunksFor } from "@lib/nativeTransfer/chunkPlan";
+import { isPendingUploadCopy } from "@lib/pendingUploads";
 
 // Db
 import transfersRepository from "@db/repositories/transfersRepository";
@@ -269,6 +270,12 @@ function _uploadViaNative({
   });
 }
 
+/** Deletes an upload's source only if it is the app's own copy, never a media-library original. */
+async function _deletePendingCopy(localUri) {
+  if (!isPendingUploadCopy(localUri, FileSystem.documentDirectory)) return;
+  await FileSystem.deleteAsync(localUri, { idempotent: true }).catch(() => {});
+}
+
 async function upload(transferId, localUri, fileName, mimeType) {
   const [row] = await transfersRepository.getById(transferId);
 
@@ -326,9 +333,7 @@ async function upload(transferId, localUri, fileName, mimeType) {
       // completed upload would never drop out of the sheet's list. Mirrors download()'s markComplete.
       await transfersRepository.markComplete(transferId);
       await _onUploadComplete(transferId, cloudFileId);
-      // localUri is the durable documentDirectory copy uploadQueue made at enqueue time — safe to
-      // delete now the upload it exists to support has finished.
-      await FileSystem.deleteAsync(localUri, { idempotent: true }).catch(() => {});
+      await _deletePendingCopy(localUri);
     }
     return;
   }
@@ -376,7 +381,7 @@ async function upload(transferId, localUri, fileName, mimeType) {
 
   await transfersRepository.markComplete(row.id);
   await _onUploadComplete(transferId, cloudFileId);
-  await FileSystem.deleteAsync(localUri, { idempotent: true }).catch(() => {});
+  await _deletePendingCopy(localUri);
 
   // Notification failures here must not undo the upload success recorded above.
   try {
