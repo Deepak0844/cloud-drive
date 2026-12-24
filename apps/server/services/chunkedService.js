@@ -20,6 +20,12 @@ import { AppError } from "#utils/errorUtils.js";
 import MimeUtils from "#utils/mimeUtils.js";
 import logger from "#utils/logger.js";
 
+// ─── Constants ─────────────────────────────────────────────────────────────────
+
+// The part of an uploadId after "<userId>_": a UUID, or the 13-digit timestamp issued before UUIDs
+// were introduced, so uploads already in progress can still be resumed.
+const UPLOAD_ID_SUFFIX = /^(?:\d{13}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/;
+
 // ─── Private helpers ───────────────────────────────────────────────────────────
 
 /**
@@ -31,13 +37,17 @@ import logger from "#utils/logger.js";
  * @returns {string} Absolute path to the chunk directory
  */
 function resolveChunkDir(userId, uploadId) {
-  if (!uploadId || !uploadId.startsWith(`${userId}_`)) {
+  const prefix = `${userId}_`;
+  if (!uploadId || !uploadId.startsWith(prefix) || !UPLOAD_ID_SUFFIX.test(uploadId.slice(prefix.length))) {
     throw new AppError(ErrorMessages.UPLOAD_NOT_FOUND, HttpStatus.NOT_FOUND);
   }
 
-  const chunkDir = path.join(FileService.getChunksDir(userId), uploadId);
+  const chunksDir = path.resolve(FileService.getChunksDir(userId));
+  const chunkDir = path.resolve(chunksDir, uploadId);
 
-  if (!fs.existsSync(chunkDir)) {
+  // Finalize deletes this directory recursively, so it must be a direct child of the user's own
+  // chunks directory even if the format check above is ever loosened.
+  if (path.dirname(chunkDir) !== chunksDir || !fs.existsSync(chunkDir)) {
     throw new AppError(ErrorMessages.UPLOAD_NOT_FOUND, HttpStatus.NOT_FOUND);
   }
 
@@ -94,7 +104,7 @@ async function initUpload(userId, fileSize, totalChunks) {
     throw new AppError(ErrorMessages.QUOTA_EXCEEDED, HttpStatus.FORBIDDEN);
   }
 
-  const uploadId = `${userId}_${Date.now()}`;
+  const uploadId = `${userId}_${crypto.randomUUID()}`;
   const chunkDir = path.join(FileService.getChunksDir(userId), uploadId);
 
   await fs.promises.mkdir(chunkDir, { recursive: true });

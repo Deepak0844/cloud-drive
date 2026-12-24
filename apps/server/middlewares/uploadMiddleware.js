@@ -9,6 +9,7 @@ import { HttpStatus } from "@shared-constants/constants";
 // Utils
 import { AppError } from "#utils/errorUtils.js";
 import MimeUtils from "#utils/mimeUtils.js";
+import TempFileUtils from "#utils/tempFileUtils.js";
 
 // ─── Allowed MIME Types ───────────────────────────────────────────────────────
 
@@ -95,10 +96,8 @@ export function isUploadTypeAllowed(file) {
 
 const storage = multer.diskStorage({
   destination: (_req, _file, cb) => cb(null, os.tmpdir()),
-  filename: (_req, file, cb) => {
-    const sanitized = path.basename(file.originalname);
-    cb(null, `${Date.now()}-${sanitized}`);
-  },
+  filename: (_req, file, cb) =>
+    cb(null, path.basename(TempFileUtils.createTempPath("cloud-drive-upload", path.extname(file.originalname)))),
 });
 
 const upload = multer({

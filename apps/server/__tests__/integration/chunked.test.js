@@ -86,6 +86,57 @@ describe("Chunked Upload API", () => {
     });
   });
 
+  /* ─── Upload ID safety ──────────────────────────────────────────────── */
+
+  describe("Upload ID safety", () => {
+    it("test_initUpload_parallelRequests_returnDistinctUploadIds", async () => {
+      const responses = await Promise.all(
+        Array.from({ length: 10 }, () =>
+          request(app)
+            .post("/api/v1/files/upload/init")
+            .set(authHeader)
+            .send({ fileName: "big.bin", fileSize: 10, totalChunks: 1 })
+            .expect(200)
+        )
+      );
+
+      expect(new Set(responses.map((res) => res.body.data.uploadId)).size).toBe(10);
+    });
+
+    it("test_getUploadStatus_legacyTimestampUploadId_stillResumes", async () => {
+      const uploadId = `${user._id}_1766620800000`;
+      fs.mkdirSync(path.join(chunksDir, uploadId), { recursive: true });
+
+      await request(app).get("/api/v1/files/upload/status").query({ uploadId }).set(authHeader).expect(200);
+    });
+
+    it.each(["/../../..", "/..", "/../../../x", "\\..\\..", "1766620800000/../../.."])(
+      "test_chunkedUpload_traversalSuffix_%s_returns404AndKeepsOtherUsersFiles",
+      async (suffix) => {
+        const usersDir = path.resolve(chunksDir, "../..");
+        const victimFile = path.join(usersDir, "ffffffffffffffffffffffff", "files", "victim.bin");
+        fs.mkdirSync(path.dirname(victimFile), { recursive: true });
+        fs.writeFileSync(victimFile, "victim data");
+        const uploadId = `${user._id}_${suffix}`;
+
+        const chunk = await request(app)
+          .post("/api/v1/files/upload/chunk")
+          .query({ uploadId, chunkIndex: 0 })
+          .set(authHeader)
+          .set("Content-Type", "application/octet-stream")
+          .send(Buffer.from("x"));
+        const status = await request(app).get("/api/v1/files/upload/status").query({ uploadId }).set(authHeader);
+        const finalize = await request(app)
+          .post("/api/v1/files/upload/finalize")
+          .set(authHeader)
+          .send({ uploadId, fileName: "x.txt", folderId: null, mimeType: "text/plain" });
+
+        expect([chunk.status, status.status, finalize.status]).toEqual([404, 404, 404]);
+        expect(fs.readFileSync(victimFile, "utf-8")).toBe("victim data");
+      }
+    );
+  });
+
   /* ─── Upload Chunk (raw binary via query params) ─────────────────────── */
 
   describe("POST /api/v1/files/upload/chunk", () => {
