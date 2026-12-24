@@ -17,6 +17,7 @@
 
 // Native modules
 import { spawn } from "child_process";
+import { once } from "events";
 import fs from "fs";
 import fsPromises from "fs/promises";
 
@@ -42,6 +43,8 @@ const fileLockTails = new Map();
 // Counting semaphore for live ffmpeg sessions
 let availableSlots = HlsConfig.MAX_CONCURRENT_TRANSCODE_SESSIONS;
 const slotWaiters = []; // FIFO of grant callbacks awaiting a free slot
+
+let isStopping = false; // set when the server stops, so no new session starts
 
 // ─── Semaphore ──────────────────────────────────────────────────────────────────
 
@@ -217,14 +220,14 @@ function startSession(baseStoragePath, fileId, anchorSegment, sourcePath, isAudi
  * Decrypts the source and starts a session in the slot the caller holds. If that is not possible, it gives
  * the slot back and removes the decrypted source.
  *
- * @returns {Promise<object>} The session
+ * @returns {Promise<object|null>} The session, or null if the server is stopping
  */
 async function openSession(baseStoragePath, fileId, anchorSegment, getSource, isAudioOnly) {
   let source;
   let session = null;
   try {
-    source = await getSource();
-    session = startSession(baseStoragePath, fileId, anchorSegment, source, isAudioOnly);
+    source = isStopping ? null : await getSource();
+    session = isStopping ? null : startSession(baseStoragePath, fileId, anchorSegment, source, isAudioOnly);
   } finally {
     if (!session) {
       releaseSlot();
@@ -367,6 +370,10 @@ async function ensureSegment(baseStoragePath, fileId, segmentIndex, getSource, i
     lock.release();
   }
 
+  if (!session) {
+    return { ready: false, reason: "stopping" };
+  }
+
   // 3. Bounded wait for the segment (outside the lock — does not block other requests)
   const result = await waitForSegment(baseStoragePath, fileId, segmentIndex, session);
   if (result.ready || !session.superseded) {
@@ -400,6 +407,20 @@ function killSession(fileId) {
   } catch {
     // already gone — close handler will (or did) clean up
   }
+}
+
+/** Kills all sessions, removes their decrypted source files and starts no more. Used when the server stops. */
+async function killAllSessions() {
+  isStopping = true;
+  const running = [...sessions.entries()];
+  await Promise.all(
+    running.map(async ([fileId, session]) => {
+      const ended = once(session.proc, "close");
+      killSession(fileId);
+      await ended;
+      await fsPromises.rm(session.sourcePath, { force: true });
+    })
+  );
 }
 
 /** Number of live sessions — exposed for tests and diagnostics. */
@@ -440,6 +461,7 @@ function stopReaper() {
 const HlsSessionUtils = {
   ensureSegment,
   killSession,
+  killAllSessions,
   getActiveSessionCount,
   stopReaper,
 };

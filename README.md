@@ -85,7 +85,7 @@ cloud-drive/
 │       ├── models/           # Mongoose schemas
 │       ├── middleware/        # Auth, rate-limit, error handling
 │       ├── env/              # .env files (gitignored) + .example templates
-│       └── Dockerfile        # node:22-bookworm-slim with canvas/native libs
+│       └── Dockerfile        # node:22-bookworm-slim, runs without root
 ├── shared/
 │   ├── components/           # Shared React components (@shared-components)
 │   ├── constants/            # Shared constants (@shared-constants)
@@ -193,6 +193,17 @@ make logs-prod    # Tail logs
 > Set `SERVER_NAME` in `.env.prod` to your server's hostname (e.g. `raspberrypi.local`). This is used as the nginx `server_name`, the HTTP-to-HTTPS redirect target, and the self-signed certificate CN.
 >
 > For a trusted certificate, mount your cert/key into `/etc/nginx/ssl` via the volume section commented out in `docker-compose.prod.yml` and remove the `openssl` self-sign step from the web Dockerfile.
+
+#### Storage folder owner
+
+The server runs as user and group 1000, not as root, so everything in the folder at `NAS_HOST_PATH` has to belong to that user. Storage from an older version belongs to root. Change it once, while the server is stopped:
+
+```bash
+stat -c '%u:%g' <NAS_HOST_PATH>            # Shows the current owner
+sudo chown -R 1000:1000 <NAS_HOST_PATH>    # Changes everything in this folder
+```
+
+If the folder has to keep another owner, as on some network drives, set `STORAGE_UID` and `STORAGE_GID` in `.env.prod` to that owner instead. If the server cannot write to the folder, `/api/v1/health` answers with status 503 and `"problems": ["storage"]`, and the web container does not start.
 
 #### Replacing the encryption key
 

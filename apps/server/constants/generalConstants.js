@@ -189,6 +189,16 @@ export const CookieConfig = {
 };
 
 /**
+ * Health check and shutdown. Docker waits 10 s for a health check and 30 s for a shutdown.
+ */
+export const HealthConfig = {
+  STORAGE_TIMEOUT_MS: 5000,
+  // Docker kills the server after 30 seconds (stop_grace_period in docker-compose.yml), so both must fit in
+  SHUTDOWN_TIMEOUT_MS: 20 * 1000, // for running requests
+  SHUTDOWN_CLEANUP_MS: 5 * 1000, // after that, for the rest
+};
+
+/**
  * Checks for damaged files in storage (see integrityUtils.js)
  */
 export const IntegrityConfig = {

@@ -20,10 +20,12 @@ import { HttpStatus } from "@shared-constants/constants";
 // Utils
 import CronUtils from "#utils/cronUtils.js";
 import { toClientError } from "#utils/errorUtils.js";
+import HealthUtils from "#utils/healthUtils.js";
 import logger from "#utils/logger.js";
 import ResponseUtils from "#utils/responseUtils.js";
 
 // Middlewares
+import asyncHandler from "#middlewares/asyncHandler.js";
 import sanitizeMongo from "#middlewares/sanitizeMongo.js";
 import { issueCsrfToken, verifyCsrf } from "#middlewares/csrf.js";
 
@@ -51,7 +53,7 @@ const baseUrl = "/api/v1";
 
 // Connect to MongoDB (skip during testing as tests handle their own connection)
 if (Env.NODE_ENV !== "test") {
-  connectToDatabase();
+  connectToDatabase().catch(() => process.exit(1)); // Docker starts the server again
 }
 
 // Security Middlewares
@@ -176,9 +178,16 @@ app.get("/", (req, res) => {
 });
 
 // Health check endpoint
-app.get(`${baseUrl}/health`, (req, res) => {
-  res.status(HttpStatus.OK).json({ status: "ok", message: "Server is healthy" });
-});
+app.get(
+  `${baseUrl}/health`,
+  asyncHandler(async (req, res) => {
+    const problems = await HealthUtils.findProblems();
+    if (problems.length > 0) {
+      return res.status(HttpStatus.SERVICE_UNAVAILABLE).json({ status: "error", problems });
+    }
+    return res.status(HttpStatus.OK).json({ status: "ok", message: "Server is healthy" });
+  })
+);
 
 // catch 404 and forward to error handler
 app.use((_req, _res, next) => {
