@@ -1,7 +1,7 @@
 // React core & third-party libraries
 import React, { useState } from "react";
 import { CloudUpload, ChevronDown, ChevronUp } from "lucide-react";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion } from "framer-motion";
 
 // Hooks
 import { useUploadDetails } from "@contexts/UploadContext";
@@ -60,23 +60,20 @@ function UploadManager() {
       </div>
 
       {/* Upload Items List */}
-      <AnimatePresence>
-        {!minimized && (
-          <motion.div
-            initial={{ height: 0, opacity: 0 }}
-            animate={{ height: "auto", opacity: 1 }}
-            exit={{ height: 0, opacity: 0 }}
-            transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
-            className="overflow-hidden bg-surface-alt/20"
-          >
-            <div className="max-h-96 overflow-y-auto p-4 flex flex-col gap-3 custom-scrollbar">
-              {uploads.map((upload) => (
-                <UploadItem key={upload.id} upload={upload} />
-              ))}
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      {/* Only hidden when minimized: each UploadItem runs its upload, so unmounting would restart it */}
+      <motion.div
+        initial={false}
+        animate={minimized ? { height: 0, opacity: 0 } : { height: "auto", opacity: 1 }}
+        transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
+        className="overflow-hidden bg-surface-alt/20"
+        inert={minimized}
+      >
+        <div className="max-h-96 overflow-y-auto p-4 flex flex-col gap-3 custom-scrollbar">
+          {uploads.map((upload) => (
+            <UploadItem key={upload.id} upload={upload} />
+          ))}
+        </div>
+      </motion.div>
     </div>
   );
 }
