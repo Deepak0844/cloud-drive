@@ -11,7 +11,6 @@
 import { execFile } from "child_process";
 import fs from "fs";
 import path from "path";
-import os from "os";
 
 // Third-party modules
 import { path as installerFfmpegPath } from "@ffmpeg-installer/ffmpeg";
@@ -20,6 +19,7 @@ import { path as installerFfprobePath } from "@ffprobe-installer/ffprobe";
 // Utils
 import logger from "#utils/logger.js";
 import CryptoUtils from "#utils/cryptoUtils.js";
+import TempFileUtils from "#utils/tempFileUtils.js";
 
 // ─── ffmpeg / ffprobe paths ────────────────────────────────────────────────────
 // Prefer system binaries over npm-bundled ones (better codec support, e.g. Vorbis in MKV)
@@ -116,12 +116,12 @@ export function ensureDirectoryExists(dirPath) {
  */
 export async function decryptToTemp(sourcePath, userKey, iv) {
   const origExt = path.extname(path.basename(sourcePath));
-  const tempPath = path.join(os.tmpdir(), `cloud-drive-decrypt-${Date.now()}${origExt || ".tmp"}`);
+  const tempPath = TempFileUtils.createTempPath("cloud-drive-decrypt", origExt || ".tmp");
   const decipher = CryptoUtils.getDecipherStream(userKey, iv);
 
   await new Promise((resolve, reject) => {
     const readStream = fs.createReadStream(sourcePath);
-    const writeStream = fs.createWriteStream(tempPath);
+    const writeStream = fs.createWriteStream(tempPath, { flags: "wx", mode: 0o600 });
     readStream
       .pipe(decipher)
       .pipe(writeStream)

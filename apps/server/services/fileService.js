@@ -1,7 +1,6 @@
 // Native modules
 import fs from "fs";
 import path from "path";
-import os from "os";
 import mongoose from "mongoose";
 
 // Models
@@ -28,6 +27,7 @@ import FileUtils from "#utils/fileUtils.js";
 import MetadataService from "#services/metadataService.js";
 import CryptoUtils from "#utils/cryptoUtils.js";
 import MediaUtils from "#utils/mediaUtils.js";
+import TempFileUtils from "#utils/tempFileUtils.js";
 import SocketService from "#services/socketService.js";
 import DbUtils from "#utils/dbUtils.js";
 import { applyAdvancedFilters, escapeRegex } from "#utils/filterUtils.js";
@@ -499,10 +499,7 @@ async function finalizeUploadedFile({
   if (finalCategory === FileCategories.VIDEO) {
     const lowerExt = extension.toLowerCase();
     if (lowerExt === VideoExtensions.MP4 || lowerExt === VideoExtensions.MOV) {
-      const optimizedPath = path.join(
-        os.tmpdir(),
-        `optimized-${Date.now()}-${path.parse(originalName).name}.${VideoExtensions.MP4}`
-      );
+      const optimizedPath = TempFileUtils.createTempPath("cloud-drive-optimized", `.${VideoExtensions.MP4}`);
       try {
         await MediaUtils.relocateMoovAtom(tempFilePath, optimizedPath);
         // Clean up original temp file
