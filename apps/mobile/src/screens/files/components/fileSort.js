@@ -1,12 +1,14 @@
 import { ArrowDownAZ, ArrowUpAZ, CalendarArrowDown, CalendarArrowUp } from "lucide-react-native";
 
+// `query` sorts on the server: with paging, only the server sees the whole folder
 export const SORT_MODES = [
-  { key: "date-desc", label: "Newest", Icon: CalendarArrowDown },
-  { key: "date-asc", label: "Oldest", Icon: CalendarArrowUp },
-  { key: "name-asc", label: "A–Z", Icon: ArrowDownAZ },
-  { key: "name-desc", label: "Z–A", Icon: ArrowUpAZ },
+  { key: "date-desc", label: "Newest", Icon: CalendarArrowDown, query: { sortBy: "updatedAt", sortOrder: "desc" } },
+  { key: "date-asc", label: "Oldest", Icon: CalendarArrowUp, query: { sortBy: "updatedAt", sortOrder: "asc" } },
+  { key: "name-asc", label: "A–Z", Icon: ArrowDownAZ, query: { sortBy: "name", sortOrder: "asc" } },
+  { key: "name-desc", label: "Z–A", Icon: ArrowUpAZ, query: { sortBy: "name", sortOrder: "desc" } },
 ];
 
+/** Sorts items read from the offline cache. */
 export function sortItems(items, sortKey) {
   const sorted = [...items];
   switch (sortKey) {

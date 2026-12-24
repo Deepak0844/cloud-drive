@@ -2,7 +2,10 @@ import React from "react";
 import { View, FlatList } from "react-native";
 
 // Rtk
-import { useGetFilesQuery } from "@api/fileApi";
+import { useGetFilesInfiniteQuery } from "@api/fileApi";
+
+// Hooks
+import { usePagedList } from "@hooks/usePagedList";
 
 // Constants
 import { AppScreens } from "@constants/appScreens";
@@ -20,7 +23,9 @@ import FileListItem from "@screens/files/components/FileListItem";
 
 export default function FavoritesScreen({ navigation = {} }) {
   const { colors } = useTheme();
-  const { data, isLoading, isFetching, refetch } = useGetFilesQuery({ isFavorite: true });
+  const favoritesQuery = useGetFilesInfiniteQuery({ isFavorite: true });
+  const { isLoading, refetch } = favoritesQuery;
+  const { items, isRefreshing, loadMore } = usePagedList(favoritesQuery);
 
   return (
     <ScreenLayout>
@@ -32,7 +37,7 @@ export default function FavoritesScreen({ navigation = {} }) {
 
       <Skeleton loading={isLoading}>
         <FlatList
-          data={data?.items ?? []}
+          data={items}
           keyExtractor={(item) => item.id}
           renderItem={({ item }) => (
             <View className="px-4 mt-3">
@@ -43,8 +48,10 @@ export default function FavoritesScreen({ navigation = {} }) {
               />
             </View>
           )}
-          refreshing={isFetching && !isLoading}
+          refreshing={isRefreshing}
           onRefresh={refetch}
+          onEndReached={loadMore}
+          onEndReachedThreshold={0.5}
           ItemSeparatorComponent={() => <View className="h-2" />}
           ListEmptyComponent={isLoading ? null : <EmptyState message="No favourites yet" />}
         />

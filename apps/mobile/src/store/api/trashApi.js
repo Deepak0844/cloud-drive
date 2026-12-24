@@ -1,6 +1,9 @@
 // Shared API instance
 import { api } from "@rtkQuery/api";
 
+// Utils
+import { PagingUtils } from "@shared-utils/utils";
+
 // Constants
 import { TrashUrls } from "@constants/serviceUrls";
 import { HttpMethods } from "@constants/httpConstants";
@@ -14,8 +17,9 @@ import TrashTransformer from "./trashTransformer";
 // ---------------------------------------------------------------------------
 
 const getTrashQuery = () => ({
-  query: () => ({ url: TrashUrls.list }),
+  query: ({ pageParam }) => ({ url: TrashUrls.list, params: { pg: pageParam } }),
   transformResponse: TrashTransformer.transformTrashContents,
+  infiniteQueryOptions: PagingUtils.infiniteQueryOptions,
   providesTags: [ApiTagTypes.TRASH],
 });
 
@@ -51,7 +55,7 @@ const emptyTrashMutation = () => ({
 
 export const trashApi = api.injectEndpoints({
   endpoints: (builder) => ({
-    getTrash: builder.query(getTrashQuery()),
+    getTrash: builder.infiniteQuery(getTrashQuery()),
     restoreItems: builder.mutation(restoreItemsMutation()),
     permanentlyDeleteItems: builder.mutation(permanentlyDeleteItemsMutation()),
     emptyTrash: builder.mutation(emptyTrashMutation()),
@@ -59,5 +63,9 @@ export const trashApi = api.injectEndpoints({
   overrideExisting: false,
 });
 
-export const { useGetTrashQuery, useRestoreItemsMutation, usePermanentlyDeleteItemsMutation, useEmptyTrashMutation } =
-  trashApi;
+export const {
+  useGetTrashInfiniteQuery,
+  useRestoreItemsMutation,
+  usePermanentlyDeleteItemsMutation,
+  useEmptyTrashMutation,
+} = trashApi;

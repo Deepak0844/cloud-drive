@@ -4,7 +4,7 @@ import { Folder, File, RotateCcw, Trash2, TriangleAlert } from "lucide-react-nat
 
 // Rtk
 import {
-  useGetTrashQuery,
+  useGetTrashInfiniteQuery,
   useRestoreItemsMutation,
   usePermanentlyDeleteItemsMutation,
   useEmptyTrashMutation,
@@ -12,6 +12,9 @@ import {
 
 // Utils
 import { NumberUtils } from "@shared-utils/utils";
+
+// Hooks
+import { usePagedList } from "@hooks/usePagedList";
 
 // Theme
 import { useTheme } from "@theme/useTheme";
@@ -92,15 +95,17 @@ function TrashItemRow({ item = {}, onRestore = () => {}, onDelete = () => {} }) 
 
 export default function TrashScreen({ navigation = {} }) {
   const { colors } = useTheme();
-  const { data, isLoading, isFetching, refetch } = useGetTrashQuery();
+  const trashQuery = useGetTrashInfiniteQuery();
+  const { data, isLoading, refetch } = trashQuery;
+  // Every page repeats the full folder list; usePagedList keeps each folder once
+  const { items: folders } = usePagedList(trashQuery, "folders");
+  const { items: files, isRefreshing, loadMore } = usePagedList(trashQuery, "files");
   const [restoreItems] = useRestoreItemsMutation();
   const [permanentlyDelete] = usePermanentlyDeleteItemsMutation();
   const [emptyTrash, { isLoading: isEmptying }] = useEmptyTrashMutation();
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [itemToDelete, setItemToDelete] = useState(null);
 
-  const folders = data?.folders ?? [];
-  const files = data?.files ?? [];
   const sections = [
     ...(folders.length > 0 ? [{ title: "Folders", data: folders }] : []),
     ...(files.length > 0 ? [{ title: "Files", data: files }] : []),
@@ -123,7 +128,7 @@ export default function TrashScreen({ navigation = {} }) {
     }
   }
 
-  const totalItems = folders.length + files.length;
+  const totalItems = folders.length + (data?.pages[0]?.pagination?.total ?? files.length);
 
   const emptyAllButton =
     totalItems > 0 ? (
@@ -174,8 +179,10 @@ export default function TrashScreen({ navigation = {} }) {
             />
           )}
           renderSectionHeader={({ section }) => <SectionHeader title={section.title} />}
-          refreshing={isFetching && !isLoading}
+          refreshing={isRefreshing}
           onRefresh={refetch}
+          onEndReached={loadMore}
+          onEndReachedThreshold={0.5}
           contentContainerClassName="pb-2"
           stickySectionHeadersEnabled={false}
           ListEmptyComponent={!isLoading && isEmpty ? <EmptyState message="Trash is empty" /> : null}

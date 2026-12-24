@@ -1,13 +1,14 @@
-import React, { useState, useMemo } from "react";
+import React, { useMemo } from "react";
 import { SectionList, View } from "react-native";
 
 // Rtk
-import { useGetFilesQuery } from "@api/fileApi";
+import { useGetFilesInfiniteQuery } from "@api/fileApi";
 
 // Constants
 import { AppScreens } from "@constants/appScreens";
 
 // Hooks
+import { usePagedList } from "@hooks/usePagedList";
 import { useResponsive } from "@hooks/useResponsive";
 
 // Theme
@@ -58,53 +59,27 @@ function groupByMonth(items, columns) {
 export default function PhotosScreen({ navigation = {} }) {
   const { columns } = useResponsive();
   const { colors } = useTheme();
-  const [imagePage, setImagePage] = useState(1);
-  const [videoPage, setVideoPage] = useState(1);
+  const imagesQuery = useGetFilesInfiniteQuery({ category: "image", recursive: true });
+  const videosQuery = useGetFilesInfiniteQuery({ category: "video", recursive: true });
+  const images = usePagedList(imagesQuery);
+  const videos = usePagedList(videosQuery);
+  const isLoading = imagesQuery.isLoading || videosQuery.isLoading;
 
-  const {
-    data: imageData,
-    isLoading: imagesLoading,
-    isFetching: imagesFetching,
-    refetch: refetchImages,
-  } = useGetFilesQuery({ category: "image", recursive: true, pg: imagePage });
-  const {
-    data: videoData,
-    isLoading: videosLoading,
-    isFetching: videosFetching,
-    refetch: refetchVideos,
-  } = useGetFilesQuery({ category: "video", recursive: true, pg: videoPage });
-  const isLoading = imagesLoading || videosLoading;
-  const isFetching = imagesFetching || videosFetching;
-
-  const merged = useMemo(() => {
-    const items = [...(imageData?.items ?? []), ...(videoData?.items ?? [])];
-    return items.sort((a, b) => new Date(b.createdAt ?? 0) - new Date(a.createdAt ?? 0));
-  }, [imageData, videoData]);
+  const merged = useMemo(
+    () => [...images.items, ...videos.items].sort((a, b) => new Date(b.createdAt ?? 0) - new Date(a.createdAt ?? 0)),
+    [images.items, videos.items]
+  );
 
   const sections = groupByMonth(merged, columns);
 
   function handleRefresh() {
-    if (imagePage === 1) {
-      refetchImages();
-    } else {
-      setImagePage(1);
-    }
-    if (videoPage === 1) {
-      refetchVideos();
-    } else {
-      setVideoPage(1);
-    }
+    imagesQuery.refetch();
+    videosQuery.refetch();
   }
 
   function handleEndReached() {
-    if (isFetching) return;
-    // Advance whichever feeds still have pages; a drained query no-ops.
-    if (imageData?.pagination?.hasNext) {
-      setImagePage((prev) => prev + 1);
-    }
-    if (videoData?.pagination?.hasNext) {
-      setVideoPage((prev) => prev + 1);
-    }
+    images.loadMore();
+    videos.loadMore();
   }
 
   return (
@@ -131,7 +106,7 @@ export default function PhotosScreen({ navigation = {} }) {
             </View>
           )}
           renderSectionHeader={({ section }) => <SectionHeader title={section.title} />}
-          refreshing={isFetching && !isLoading}
+          refreshing={images.isRefreshing || videos.isRefreshing}
           onRefresh={handleRefresh}
           onEndReached={handleEndReached}
           onEndReachedThreshold={0.5}
