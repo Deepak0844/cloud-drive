@@ -1,4 +1,5 @@
 import request from "supertest";
+import { jest } from "@jest/globals";
 
 // App
 import app from "#app";
@@ -83,6 +84,25 @@ describe("Refresh sessions", () => {
 
     await refresh(phone.refreshToken).expect(401);
     await refresh(laptop.refreshToken).expect(200);
+  });
+
+  it("test_logout_slowDatabase_removesSessionBeforeReplying", async () => {
+    await createTestUser();
+    const { refreshToken } = await login();
+    const findOne = RefreshSession.findOne.bind(RefreshSession);
+    // The real query, only slower: an early reply would otherwise be caught by chance only
+    jest.spyOn(RefreshSession, "findOne").mockImplementationOnce(async (...args) => {
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      return findOne(...args);
+    });
+
+    await request(app)
+      .post(`${AUTH_URL}/logout`)
+      .set("X-Platform", "mobile")
+      .set("X-Refresh-Token", refreshToken)
+      .expect(200);
+
+    expect(await RefreshSession.countDocuments()).toBe(0);
   });
 
   it("test_updatePassword_revokesEveryOtherDevice", async () => {

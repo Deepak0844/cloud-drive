@@ -38,16 +38,16 @@ export const login = asyncHandler(async (req, res) => {
  * @route   POST /api/v1/auth/logout
  * @access  Public (access token may be expired)
  */
-export const logout = (req, res) => {
+export const logout = asyncHandler(async (req, res) => {
   const plainRefreshToken = req.cookies?.[REFRESH_COOKIE_NAME] ?? req.headers[REFRESH_TOKEN_HEADER];
   AuthService.clearAuthCookie(res);
 
   if (plainRefreshToken) {
-    AuthService.revokeRefreshToken(plainRefreshToken);
+    await AuthService.revokeRefreshToken(plainRefreshToken);
   }
 
   return ResponseUtils.success(res, {}, HttpStatus.OK, { message: SuccessMessages.LOGOUT_SUCCESS });
-};
+});
 
 /**
  * @desc    Refresh access token using refresh token cookie
