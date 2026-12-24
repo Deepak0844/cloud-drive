@@ -1,12 +1,11 @@
+import { Directory, File, Paths } from "expo-file-system";
 import * as FileSystem from "expo-file-system/legacy";
 import * as MediaLibrary from "expo-media-library/legacy";
-import * as Notifications from "expo-notifications";
-import { Buffer } from "buffer";
 import uuid from "react-native-uuid";
 
 // Lib
 import nativeTransfer from "@lib/nativeTransfer";
-import { requestWithAuth } from "@lib/authSession";
+import { fetchWithAuth } from "@lib/authSession";
 import { toPathSegment } from "@lib/pathSegment";
 
 // Db
@@ -17,24 +16,6 @@ import { BulkUrls } from "@constants/serviceUrls";
 
 // Config
 import Config from "@config";
-
-export const MAX_ZIP_ITEMS = 20;
-
-// ─── Notification helpers ─────────────────────────────────────────────────────
-
-function _showProgressNotification(title, progress) {
-  return Notifications.scheduleNotificationAsync({
-    content: { title, data: {}, sticky: true, progress: { max: 100, current: progress } },
-    trigger: null,
-  });
-}
-
-function _showCompleteNotification(title) {
-  return Notifications.scheduleNotificationAsync({
-    content: { title, body: "Tap to open" },
-    trigger: null,
-  });
-}
 
 // ─── Gallery publish ────────────────────────────────────────────────────────────
 
@@ -110,39 +91,49 @@ async function download(fileId, url, fileName) {
 // ─── Bulk zip download ────────────────────────────────────────────────────────
 
 /**
- * POST the selected items to /files/bulk-download and write the zip response
- * to the downloads directory. The zip is buffered in memory (axios arraybuffer),
- * so callers cap the selection size.
+ * Asks the server for a zip of the given items and writes it to disk while it arrives. Runs in JavaScript, so the app
+ * has to stay open. The zip goes to the cache folder and replaces the one before it.
+ *
  * @param {{id: string, type: string}[]} items
+ * @param {{ onProgress?: (bytes: number) => void, signal?: AbortSignal }} [options]
  * @returns {Promise<string>} local file URI of the written zip
  */
-async function downloadZip(items) {
-  if (items.length > MAX_ZIP_ITEMS) throw new Error("TOO_MANY_ITEMS");
-  const notifId = await _showProgressNotification("Preparing zip…", 0);
+async function downloadZip(items, { onProgress = () => {}, signal } = {}) {
+  const response = await fetchWithAuth(`${Config.API_SERVICE_URL}${BulkUrls.download}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ items }),
+    signal,
+  });
+  if (!response.ok) {
+    const { message } = await response.json().catch(() => ({}));
+    throw new Error(message ?? "The server could not prepare the zip");
+  }
 
+  const folder = new Directory(Paths.cache, "zip");
+  if (folder.exists) folder.delete();
+  folder.create({ intermediates: true });
+  const file = new File(folder, `cloud-drive-${Date.now()}.zip`);
+  file.create();
+
+  const reader = response.body.getReader();
+  const writer = file.writableStream().getWriter();
+  let bytes = 0;
   try {
-    const res = await requestWithAuth({
-      url: `${Config.API_SERVICE_URL}${BulkUrls.download}`,
-      method: "post",
-      data: { items },
-      responseType: "arraybuffer",
-    });
-
-    const dest = `${FileSystem.documentDirectory}downloads/bulk-${Date.now()}.zip`;
-    await FileSystem.makeDirectoryAsync(`${FileSystem.documentDirectory}downloads`, { intermediates: true }).catch(
-      () => {}
-    );
-    await FileSystem.writeAsStringAsync(dest, Buffer.from(res.data).toString("base64"), {
-      encoding: FileSystem.EncodingType.Base64,
-    });
-
-    await Notifications.dismissNotificationAsync(notifId);
-    await _showCompleteNotification("Zip ready");
-    return dest;
+    let chunk = await reader.read();
+    while (!chunk.done) {
+      await writer.write(chunk.value);
+      bytes += chunk.value.byteLength;
+      onProgress(bytes);
+      chunk = await reader.read();
+    }
+    await writer.close();
   } catch (ex) {
-    await Notifications.dismissNotificationAsync(notifId);
+    await writer.abort().catch(() => {});
+    file.delete();
     throw ex;
   }
+  return file.uri;
 }
 
 const backgroundTransfer = { download, downloadZip, saveToGallery };

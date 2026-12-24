@@ -17,7 +17,7 @@ import TrashTransformer from "./trashTransformer";
 // ---------------------------------------------------------------------------
 
 const getTrashQuery = () => ({
-  query: ({ pageParam }) => ({ url: TrashUrls.list, params: { pg: pageParam } }),
+  query: ({ queryArg, pageParam }) => ({ url: TrashUrls.list, params: { ...queryArg, pg: pageParam } }),
   transformResponse: TrashTransformer.transformTrashContents,
   infiniteQueryOptions: PagingUtils.infiniteQueryOptions,
   providesTags: [ApiTagTypes.TRASH],

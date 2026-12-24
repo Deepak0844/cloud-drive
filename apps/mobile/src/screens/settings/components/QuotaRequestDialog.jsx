@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { View, Pressable, TextInput } from "react-native";
+import { ByteMultipliers } from "@shared-constants";
 
 // Rtk
 import { useRequestQuotaMutation } from "@api/quotaApi";
@@ -11,7 +12,6 @@ import { useTheme } from "@theme/useTheme";
 import { Dialog } from "@components/ui/alert-dialog/AlertDialog";
 import Text from "@components/ui/text/Text";
 
-const GB = 1024 * 1024 * 1024;
 // Added to the present storage; the web app allows 1 to 100 GB
 const SIZE_OPTIONS_GB = [10, 25, 50, 100];
 
@@ -44,7 +44,7 @@ export default function QuotaRequestDialog({ visible = false, onClose = () => {}
       return;
     }
     try {
-      await requestQuota({ requested_bytes: selectedGb * GB, reason: reason.trim() }).unwrap();
+      await requestQuota({ requested_bytes: selectedGb * ByteMultipliers.GB, reason: reason.trim() }).unwrap();
       setSuccess(true);
       setTimeout(onClose, 1200);
     } catch (ex) {

@@ -9,6 +9,7 @@ import { AuthReducer } from "@redux-slices/authSlice";
 import { ThemeReducer } from "@redux-slices/themeSlice";
 import OfflineReducer from "@redux-slices/offlineSlice";
 import PhotoBackupReducer from "@redux-slices/photoBackupSlice";
+import LiveAlertReducer from "@redux-slices/liveAlertSlice";
 
 export const RootReducer = combineReducers({
   [api.reducerPath]: api.reducer,
@@ -17,4 +18,5 @@ export const RootReducer = combineReducers({
   theme: ThemeReducer,
   offline: OfflineReducer,
   photoBackup: PhotoBackupReducer,
+  liveAlert: LiveAlertReducer,
 });

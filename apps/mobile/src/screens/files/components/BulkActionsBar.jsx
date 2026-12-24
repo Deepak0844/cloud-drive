@@ -1,13 +1,16 @@
-import React, { useState } from "react";
-import { View } from "react-native";
-import { FolderInput, Copy, Trash2, Download, X } from "lucide-react-native";
+import React, { useEffect, useRef, useState } from "react";
+import { Alert } from "react-native";
+import { FolderInput, Copy, Trash2, Download } from "lucide-react-native";
 import * as Sharing from "expo-sharing";
 
 // Rtk
 import { useBulkDeleteMutation } from "@api/bulkApi";
 
+// Constants
+import { ByteMultipliers } from "@shared-constants";
+
 // Lib
-import backgroundTransfer, { MAX_ZIP_ITEMS } from "@lib/backgroundTransfer";
+import backgroundTransfer from "@lib/backgroundTransfer";
 
 // Theme
 import { useTheme } from "@theme/useTheme";
@@ -16,11 +19,12 @@ import { useTheme } from "@theme/useTheme";
 import { Dialog } from "@components/ui/alert-dialog/AlertDialog";
 import Text from "@components/ui/text/Text";
 import IconButton from "@components/ui/icon-button/IconButton";
+import SelectionBar from "./SelectionBar";
 
 /**
  * Floating glass bar shown while selection mode has ≥1 item selected.
  * Move/Copy delegate to the caller (`onRequestMove`/`onRequestCopy`) — the
- * destination picker is owned by `FilesBrowserContent` so only one bottom
+ * destination picker is owned by `ItemActionSheets` so only one bottom
  * sheet is ever open at a time.
  *
  * @param {{id: string, type: string}[]} selectedItems
@@ -40,26 +44,36 @@ export default function BulkActionsBar({
   const [bulkDelete, { isLoading: isDeleting }] = useBulkDeleteMutation();
 
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
-  const [isZipping, setIsZipping] = useState(false);
+  const [zipMegabytes, setZipMegabytes] = useState(null); // null: no zip is being prepared
+  const zipRequest = useRef(null);
 
-  // Zip is buffered in memory on-device — cap the selection.
-  const zipDisabled = isZipping || selectedItems.length > MAX_ZIP_ITEMS;
+  // Cancel and leaving the screen both remove this bar, and with it the zip nobody waits for any more
+  useEffect(() => () => zipRequest.current?.abort(), []);
+
+  const isZipping = zipMegabytes !== null;
 
   async function handleDownloadZip() {
-    setIsZipping(true);
+    const request = new AbortController();
+    zipRequest.current = request;
+    setZipMegabytes(0);
     try {
-      const uri = await backgroundTransfer.downloadZip(selectedItems.map(({ id, type }) => ({ id, type })));
+      const uri = await backgroundTransfer.downloadZip(selectedItems, {
+        signal: request.signal,
+        onProgress: (bytes) => setZipMegabytes(Math.floor(bytes / ByteMultipliers.MB)),
+      });
       await Sharing.shareAsync(uri);
       onDone();
+    } catch (ex) {
+      if (!request.signal.aborted) Alert.alert("Download failed", ex.message);
     } finally {
-      setIsZipping(false);
+      setZipMegabytes(null);
     }
   }
 
   async function handleDeleteConfirm() {
     setShowDeleteConfirm(false);
     try {
-      await bulkDelete({ items: selectedItems.map(({ id, type }) => ({ id, type })) }).unwrap();
+      await bulkDelete({ items: selectedItems }).unwrap();
     } finally {
       onDone();
     }
@@ -67,43 +81,40 @@ export default function BulkActionsBar({
 
   return (
     <>
-      <View className="absolute bottom-6 left-4 right-4 flex-row items-center gap-1 px-3 py-2 rounded-2xl bg-glass-modal-bg border border-glass-modal-border">
-        <Text size="sm" bold className="flex-1 px-1">
-          {selectedItems.length} selected
-        </Text>
+      <SelectionBar
+        label={isZipping ? `Preparing zip... ${zipMegabytes} MB` : `${selectedItems.length} selected`}
+        onCancel={onCancel}
+        cancelLabel={isZipping ? "Cancel download" : "Cancel selection"}
+      >
         <IconButton
           icon={<FolderInput size={18} color={colors.neutral.DEFAULT} />}
           onPress={() => onRequestMove(selectedItems)}
-          variant="ghost"
           size="sm"
+          disabled={isZipping}
+          accessibilityLabel="Move selected"
         />
         <IconButton
           icon={<Copy size={18} color={colors.neutral.DEFAULT} />}
           onPress={() => onRequestCopy(selectedItems)}
-          variant="ghost"
           size="sm"
+          disabled={isZipping}
+          accessibilityLabel="Copy selected"
         />
         <IconButton
           icon={<Download size={18} color={colors.neutral.DEFAULT} />}
           onPress={handleDownloadZip}
-          variant="ghost"
           size="sm"
-          disabled={zipDisabled}
+          disabled={isZipping}
+          accessibilityLabel="Download selected as zip"
         />
         <IconButton
           icon={<Trash2 size={18} color={colors.danger.DEFAULT} />}
           onPress={() => setShowDeleteConfirm(true)}
-          variant="ghost"
           size="sm"
-          disabled={isDeleting}
+          disabled={isDeleting || isZipping}
+          accessibilityLabel="Delete selected"
         />
-        <IconButton
-          icon={<X size={18} color={colors.neutral.DEFAULT} />}
-          onPress={onCancel}
-          variant="ghost"
-          size="sm"
-        />
-      </View>
+      </SelectionBar>
 
       <Dialog
         isOpen={showDeleteConfirm}

@@ -13,6 +13,7 @@ import { NumberUtils } from "@shared-utils/utils";
 
 // Constants
 import { AppScreens } from "@constants/appScreens";
+import { FileCategories } from "@shared-constants";
 
 // Theme
 import { useTheme } from "@theme/useTheme";
@@ -67,13 +68,23 @@ function QuotaRing({ usedBytes = 0, totalBytes = 1, colors = {} }) {
   );
 }
 
-function StorageBar({ label = "", bytes = 0, totalBytes = 1, colorClassName }) {
+// Keys are the file categories the server returns
+const STORAGE_CATEGORIES = {
+  [FileCategories.IMAGE]: { label: "Images", colorClassName: "bg-alt" },
+  [FileCategories.VIDEO]: { label: "Videos", colorClassName: "bg-primary" },
+  [FileCategories.AUDIO]: { label: "Audio", colorClassName: "bg-warning" },
+  [FileCategories.DOCUMENT]: { label: "Documents", colorClassName: "bg-success" },
+  [FileCategories.ARCHIVE]: { label: "Archives", colorClassName: "bg-danger" },
+  [FileCategories.OTHER]: { label: "Other", colorClassName: "bg-neutral" },
+};
+
+function StorageBar({ label = "", count = 0, bytes = 0, totalBytes = 1, colorClassName }) {
   const pct = totalBytes > 0 ? Math.min(bytes / totalBytes, 1) : 0;
   return (
     <View className="gap-1">
       <View className="flex-row justify-between">
         <Text size="xs" className="text-secondary">
-          {label}
+          {label} · {count} {count === 1 ? "file" : "files"}
         </Text>
         <Text size="xs" className="text-secondary">
           {NumberUtils.formatBytes(bytes)}
@@ -86,7 +97,7 @@ function StorageBar({ label = "", bytes = 0, totalBytes = 1, colorClassName }) {
   );
 }
 
-function StorageCard({ quota = null, breakdown = [], categoryColorClassNames = {}, onRetry = () => {} }) {
+function StorageCard({ quota = null, breakdown = [], onRetry = () => {} }) {
   const { colors } = useTheme();
 
   if (!quota) {
@@ -106,31 +117,37 @@ function StorageCard({ quota = null, breakdown = [], categoryColorClassNames = {
     <GlassCard>
       <View className="flex-row items-center gap-5">
         <QuotaRing usedBytes={quota.used_bytes ?? 0} totalBytes={quota.quota_bytes ?? 1} colors={colors} />
-        <View className="flex-1 gap-3">
-          <View>
-            <Text size="md" bold>
-              Drive Capacity
-            </Text>
-            <Text size="xs" className="text-secondary">
-              {NumberUtils.formatBytes(quota.used_bytes ?? 0)} of {NumberUtils.formatBytes(quota.quota_bytes ?? 1)} used
-            </Text>
-          </View>
-          {breakdown.map((item) => (
-            <StorageBar
-              key={item.category}
-              label={item.category.charAt(0).toUpperCase() + item.category.slice(1)}
-              bytes={item.total_size_bytes ?? 0}
-              totalBytes={quota.quota_bytes ?? 1}
-              colorClassName={categoryColorClassNames[item.category] ?? "bg-neutral"}
-            />
-          ))}
+        <View className="flex-1">
+          <Text size="md" bold>
+            Drive Capacity
+          </Text>
+          <Text size="xs" className="text-secondary">
+            {NumberUtils.formatBytes(quota.used_bytes ?? 0)} of {NumberUtils.formatBytes(quota.quota_bytes ?? 1)} used
+          </Text>
         </View>
       </View>
+      {breakdown.length > 0 ? (
+        <View className="gap-3 mt-4">
+          {breakdown.map((item) => {
+            const { label, colorClassName } = STORAGE_CATEGORIES[item.category] ?? STORAGE_CATEGORIES.other;
+            return (
+              <StorageBar
+                key={item.category}
+                label={label}
+                count={item.count}
+                bytes={item.total_size_bytes ?? 0}
+                totalBytes={quota.quota_bytes ?? 1}
+                colorClassName={colorClassName}
+              />
+            );
+          })}
+        </View>
+      ) : null}
     </GlassCard>
   );
 }
 
-function RecentFilesList({ items = [], onNavigate = () => {}, onSeeAll = () => {} }) {
+function RecentFilesList({ items = [], isError = false, onNavigate = () => {}, onSeeAll = () => {} }) {
   return (
     <View className="gap-2">
       <View className="flex-row items-center justify-between">
@@ -150,7 +167,7 @@ function RecentFilesList({ items = [], onNavigate = () => {}, onSeeAll = () => {
           ))}
         </View>
       ) : (
-        <EmptyState message="No recent files" />
+        <EmptyState message={isError ? "Could not load recent files" : "No recent files"} />
       )}
     </View>
   );
@@ -169,6 +186,7 @@ export default function HomeScreen({ navigation = {} }) {
     data: recent,
     isLoading: recentLoading,
     isFetching: recentFetching,
+    isError: recentFailed,
     refetch: refetchRecent,
   } = useGetRecentFilesInfiniteQuery({ limit: 6 });
   const { data: notifications } = useGetNotificationsQuery();
@@ -176,14 +194,6 @@ export default function HomeScreen({ navigation = {} }) {
   const isLoading = quotaLoading || recentLoading;
   const isRefreshing = quotaFetching || recentFetching;
   const unreadCount = (Array.isArray(notifications) ? notifications : []).filter((n) => n.is_read === false).length;
-
-  const categoryColorClassNames = {
-    images: "bg-alt",
-    video: "bg-primary",
-    audio: "bg-warning",
-    docs: "bg-success",
-    other: "bg-neutral",
-  };
 
   function handleRetry() {
     refetchQuota();
@@ -199,6 +209,7 @@ export default function HomeScreen({ navigation = {} }) {
         onPress={() => navigation.navigate(AppScreens.SEARCH)}
         variant="ghost"
         size="sm"
+        accessibilityLabel="Search"
       />
       <View>
         <IconButton
@@ -206,6 +217,7 @@ export default function HomeScreen({ navigation = {} }) {
           onPress={() => navigation.navigate(AppScreens.NOTIFICATIONS)}
           variant="ghost"
           size="sm"
+          accessibilityLabel="Notifications"
         />
         {unreadCount > 0 ? (
           <View className="absolute -top-0.5 -right-0.5 min-w-4 h-4 px-0.5 rounded-full bg-danger items-center justify-center">
@@ -217,6 +229,8 @@ export default function HomeScreen({ navigation = {} }) {
       </View>
     </View>
   );
+
+  const recentFiles = recent?.pages[0]?.items ?? [];
 
   return (
     <ScreenLayout>
@@ -243,15 +257,11 @@ export default function HomeScreen({ navigation = {} }) {
           contentContainerClassName="gap-4 pb-4"
           refreshControl={<RefreshControl refreshing={isRefreshing} onRefresh={handleRetry} />}
         >
-          <StorageCard
-            quota={quota}
-            breakdown={Array.isArray(breakdown) ? breakdown : []}
-            categoryColorClassNames={categoryColorClassNames}
-            onRetry={handleRetry}
-          />
+          <StorageCard quota={quota} breakdown={Array.isArray(breakdown) ? breakdown : []} onRetry={handleRetry} />
           <RecentFilesList
-            items={recent?.pages[0]?.items ?? []}
-            onNavigate={(item) => navigation.navigate(AppScreens.FILE_DETAIL, { file: item })}
+            items={recentFiles}
+            isError={recentFailed}
+            onNavigate={(item) => navigation.navigate(AppScreens.FILE_DETAIL, { file: item, siblings: recentFiles })}
             onSeeAll={() => navigation.navigate(AppScreens.RECENT)}
           />
         </ScrollView>

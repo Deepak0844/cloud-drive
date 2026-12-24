@@ -1,4 +1,5 @@
 import axios from "axios";
+import { fetch } from "expo/fetch";
 
 // Utils
 import TokenStorage from "@utils/tokenStorage";
@@ -71,4 +72,24 @@ export async function requestWithAuth(request) {
     if (!refreshToken) throw ex;
     return send(await refreshAccessToken(refreshToken));
   }
+}
+
+/**
+ * Like requestWithAuth, but with expo/fetch: its answer can be read piece by piece, so a large file never has to fit
+ * into memory. As with every fetch, an error status does not throw.
+ *
+ * @param {string} url
+ * @param {import("expo/fetch").FetchRequestInit} [options]
+ * @returns {Promise<import("expo/fetch").FetchResponse>}
+ */
+export async function fetchWithAuth(url, options = {}) {
+  const send = (token) =>
+    fetch(url, {
+      ...options,
+      headers: { ...options.headers, "X-Platform": "mobile", Authorization: `Bearer ${token}` },
+    });
+
+  const response = await send(await TokenStorage.getAccessToken());
+  const refreshToken = response.status === 401 ? await TokenStorage.getRefreshToken() : null;
+  return refreshToken ? send(await refreshAccessToken(refreshToken)) : response;
 }

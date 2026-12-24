@@ -10,6 +10,7 @@ import { TIMEOUTS } from "@shared-constants";
 
 // Actions
 import { setAuthenticated, resetAuth } from "@redux-slices/authSlice";
+import { showLiveAlert } from "@redux-slices/liveAlertSlice";
 
 // Server socket event → RTK Query tags to invalidate (names match SocketEvents
 // in the server's constants/generalConstants.js).
@@ -18,22 +19,32 @@ const EVENT_TAG_MAP = {
   FOLDER_CHANGE: [ApiTagTypes.FOLDERS, ApiTagTypes.FILES],
   ITEM_BULK_CHANGE: [ApiTagTypes.FILES, ApiTagTypes.FOLDERS, ApiTagTypes.TRASH, ApiTagTypes.QUOTA],
   QUOTA_UPDATE: [ApiTagTypes.QUOTA],
+};
+
+// Rare events, shown at once
+const IMMEDIATE_EVENT_TAG_MAP = {
   notification: [ApiTagTypes.NOTIFICATIONS],
+  QUOTA_REQUEST: [ApiTagTypes.ADMIN_QUOTA_REQUESTS, ApiTagTypes.ADMIN_STATS],
 };
 
 let _bound = false;
 
-async function connectAndBind(store) {
+function connectAndBind(store) {
   if (_bound) return;
   _bound = true;
-  await socketClient.connect();
+  socketClient.connect();
+  const invalidate = (tags) => store.dispatch(api.util.invalidateTags(tags));
   // A photo backup causes an event per file, and each one reloads every loaded page
-  const invalidate = ThrottleUtils.batchCalls(
-    (tags) => store.dispatch(api.util.invalidateTags(tags)),
-    TIMEOUTS.LIVE_REFRESH_MS
-  );
+  const invalidateThrottled = ThrottleUtils.batchCalls(invalidate, TIMEOUTS.LIVE_REFRESH_MS);
   Object.entries(EVENT_TAG_MAP).forEach(([event, tags]) => {
+    socketClient.on(event, () => invalidateThrottled(tags));
+  });
+  Object.entries(IMMEDIATE_EVENT_TAG_MAP).forEach(([event, tags]) => {
     socketClient.on(event, () => invalidate(tags));
+  });
+  socketClient.on("notification", (notification) => {
+    // Quota events arrive a second time as a copy that is not in the list and has no _id
+    if (notification?._id) store.dispatch(showLiveAlert(notification));
   });
 }
 

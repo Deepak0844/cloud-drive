@@ -60,7 +60,12 @@
       "expo-system-ui",
       "expo-secure-store",
       "expo-image",
-      "expo-video",
+      [
+        "expo-video",
+        {
+          "supportsPictureInPicture": true
+        }
+      ],
       "expo-audio",
       "./modules/background-chunk-transfer/app.plugin.js"
     ]

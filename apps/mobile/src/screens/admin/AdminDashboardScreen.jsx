@@ -1,12 +1,12 @@
 import React from "react";
 import { View, ScrollView, RefreshControl } from "react-native";
-import { Users, Zap, Bell } from "lucide-react-native";
+import { Users, Zap, Bell, RefreshCw } from "lucide-react-native";
 
 // Constants
 import { AppScreens } from "@constants/appScreens";
 
 // Rtk
-import { useGetSystemStatsQuery, useGetQuotaRequestsQuery } from "@api/adminApi";
+import { useGetSystemStatsQuery, useRunStorageReanalysisMutation } from "@api/adminApi";
 import { useGetNotificationsQuery } from "@api/notificationApi";
 
 // Hooks
@@ -25,10 +25,13 @@ import GlassHeader from "@components/ui/header/GlassHeader";
 import GlassCard from "@components/ui/glass/GlassCard";
 import Text from "@components/ui/text/Text";
 import IconButton from "@components/ui/icon-button/IconButton";
+import EmptyState from "@components/ui/empty-state/EmptyState";
+import Button, { ButtonSpinner, ButtonText } from "@components/ui/button/Button";
 import HardwareGaugeCard from "./components/HardwareGaugeCard";
 import UserStatusDonut from "./components/UserStatusDonut";
 import StorageOverviewCard from "./components/StorageOverviewCard";
 import UploadVelocityCard from "./components/UploadVelocityCard";
+import QuotaRequestsChart from "./components/QuotaRequestsChart";
 
 function SectionHeader({ title }) {
   return (
@@ -71,7 +74,7 @@ function KpiCard({ Icon, value, label, sub, variant, iconColor }) {
 export default function AdminDashboardScreen({ navigation = {} }) {
   const { colors } = useTheme();
   const { data, isLoading, isFetching, refetch } = useGetSystemStatsQuery();
-  const { data: pendingRequests } = useGetQuotaRequestsQuery({ status: "pending" });
+  const [runStorageReanalysis, { isLoading: isChecking, isSuccess: isChecked }] = useRunStorageReanalysisMutation();
   const { data: notifications } = useGetNotificationsQuery();
 
   const unreadCount = (Array.isArray(notifications) ? notifications : []).filter((n) => n.is_read === false).length;
@@ -82,7 +85,6 @@ export default function AdminDashboardScreen({ navigation = {} }) {
   const storageOverview = data?.storage_overview ?? {};
   const fileStats = data?.file_stats ?? {};
   const quotaStats = data?.quota_requests ?? {};
-  const pendingCount = quotaStats.pending ?? pendingRequests?.items?.length ?? 0;
 
   const memUsedGb = hardware?.memory ? (hardware.memory.used / 1024 ** 3).toFixed(1) : null;
   const memTotalGb = hardware?.memory ? (hardware.memory.total / 1024 ** 3).toFixed(1) : null;
@@ -114,6 +116,7 @@ export default function AdminDashboardScreen({ navigation = {} }) {
                 onPress={() => navigation.navigate(AppScreens.NOTIFICATIONS)}
                 variant="ghost"
                 size="sm"
+                accessibilityLabel="Notifications"
               />
               {unreadCount > 0 ? (
                 <View className="absolute -top-0.5 -right-0.5 min-w-4 h-4 px-0.5 rounded-full bg-danger items-center justify-center">
@@ -133,68 +136,85 @@ export default function AdminDashboardScreen({ navigation = {} }) {
           contentContainerClassName="gap-3 pb-6 pt-3"
           refreshControl={<RefreshControl refreshing={isFetching && !isLoading} onRefresh={refetch} />}
         >
-          <SectionHeader title="Overview" />
-          <View className="flex-row gap-3">
-            <KpiCard
-              Icon={Users}
-              value={String(userStats.total ?? 0)}
-              label="Total Users"
-              sub={`+${userStats.new_last_7d ?? 0} new this week`}
-              variant="primary"
-              iconColor={colors.primary.light}
-            />
-            <KpiCard
-              Icon={Zap}
-              value={String(pendingCount)}
-              label="Pending Quotas"
-              sub={`${quotaStats.approved_this_month ?? 0} approved this month`}
-              variant="warning"
-              iconColor={colors.warning.DEFAULT}
-            />
-          </View>
+          {data ? (
+            <>
+              <SectionHeader title="Overview" />
+              <View className="flex-row gap-3">
+                <KpiCard
+                  Icon={Users}
+                  value={String(userStats.total ?? 0)}
+                  label="Total Users"
+                  sub={`+${userStats.new_last_7d ?? 0} new this week`}
+                  variant="primary"
+                  iconColor={colors.primary.light}
+                />
+                <KpiCard
+                  Icon={Zap}
+                  value={String(quotaStats.pending ?? 0)}
+                  label="Pending Quotas"
+                  sub={`${quotaStats.approved_this_month ?? 0} approved this month`}
+                  variant="warning"
+                  iconColor={colors.warning.DEFAULT}
+                />
+              </View>
 
-          <SectionHeader title="Server Health" />
-          <View className="flex-row gap-2">
-            <HardwareGaugeCard
-              title="CPU"
-              percent={Number(hardware?.cpu?.load ?? 0)}
-              sub={hardware?.cpu?.temp != null && hardware.cpu.temp !== "N/A" ? `Temp: ${hardware.cpu.temp}°C` : ""}
-              color={colors.primary.DEFAULT}
-            />
-            <HardwareGaugeCard
-              title="Memory"
-              percent={Number(hardware?.memory?.usage_percent ?? 0)}
-              sub={memUsedGb ? `${memUsedGb}/${memTotalGb} GB` : ""}
-              color={colors.alt.DEFAULT}
-            />
-            <HardwareGaugeCard
-              title={`Disk ${hardware?.disk?.path ?? "/"}`}
-              percent={Number(hardware?.disk?.usage_percent ?? 0)}
-              sub={
-                hardware?.disk
-                  ? `${NumberUtils.formatBytes(hardware.disk.used)}/${NumberUtils.formatBytes(hardware.disk.total)}`
-                  : ""
-              }
-              color={colors.warning.DEFAULT}
-            />
-          </View>
+              <SectionHeader title="Server Health" />
+              <View className="flex-row gap-2">
+                <HardwareGaugeCard
+                  title="CPU"
+                  percent={Number(hardware?.cpu?.load ?? 0)}
+                  sub={hardware?.cpu?.temp != null && hardware.cpu.temp !== "N/A" ? `Temp: ${hardware.cpu.temp}°C` : ""}
+                  color={colors.primary.DEFAULT}
+                />
+                <HardwareGaugeCard
+                  title="Memory"
+                  percent={Number(hardware?.memory?.usage_percent ?? 0)}
+                  sub={memUsedGb ? `${memUsedGb}/${memTotalGb} GB` : ""}
+                  color={colors.alt.DEFAULT}
+                />
+                <HardwareGaugeCard
+                  title={`Disk ${hardware?.disk?.path ?? "/"}`}
+                  percent={Number(hardware?.disk?.usage_percent ?? 0)}
+                  sub={
+                    hardware?.disk
+                      ? `${NumberUtils.formatBytes(hardware.disk.used)}/${NumberUtils.formatBytes(hardware.disk.total)}`
+                      : ""
+                  }
+                  color={colors.warning.DEFAULT}
+                />
+              </View>
 
-          <SectionHeader title="Analytics" />
-          <View className="flex-row gap-3">
-            <UserStatusDonut
-              total={userStats.total ?? 0}
-              active={userStats.active ?? 0}
-              inactive={userStats.inactive ?? 0}
-            />
-            <StorageOverviewCard overview={storageOverview} totalFileSizeBytes={fileStats.total_size_bytes ?? 0} />
-          </View>
+              <SectionHeader title="Analytics" />
+              <View className="flex-row gap-3">
+                <UserStatusDonut
+                  total={userStats.total ?? 0}
+                  active={userStats.active ?? 0}
+                  inactive={userStats.inactive ?? 0}
+                />
+                <StorageOverviewCard overview={storageOverview} totalFileSizeBytes={fileStats.total_size_bytes ?? 0} />
+              </View>
 
-          <SectionHeader title="Upload Velocity" />
-          <UploadVelocityCard
-            uploads24h={fileStats.uploads_last_24h ?? 0}
-            uploads7d={fileStats.uploads_last_7d ?? 0}
-            uploads30d={fileStats.uploads_last_30d ?? 0}
-          />
+              <QuotaRequestsChart quotaRequests={quotaStats} />
+              <Button variant="outline" onPress={() => runStorageReanalysis({ userId: null })} disabled={isChecking}>
+                {isChecking ? <ButtonSpinner /> : <RefreshCw size={16} color={colors.neutral.DEFAULT} />}
+                <ButtonText>{isChecking ? "Checking storage…" : "Re-check storage"}</ButtonText>
+              </Button>
+              {isChecked ? (
+                <Text size="xs" className="text-success text-center">
+                  Storage of all users checked
+                </Text>
+              ) : null}
+
+              <SectionHeader title="Upload Velocity" />
+              <UploadVelocityCard
+                uploads24h={fileStats.uploads_last_24h ?? 0}
+                uploads7d={fileStats.uploads_last_7d ?? 0}
+                uploads30d={fileStats.uploads_last_30d ?? 0}
+              />
+            </>
+          ) : (
+            <EmptyState message="Could not load the statistics. Pull down to try again." />
+          )}
         </ScrollView>
       </Skeleton>
     </ScreenLayout>

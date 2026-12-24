@@ -1,145 +1,67 @@
 import React, { useState } from "react";
-import { View, TextInput, Alert } from "react-native";
-import { Download, Share2, Wifi, WifiOff, Star, Pencil, FolderInput, Copy, Trash2 } from "lucide-react-native";
-import * as Sharing from "expo-sharing";
+import { View, Alert } from "react-native";
+import { Download, Share2, Wifi, WifiOff, Star, Pencil, FolderInput, Copy, Info, Trash2 } from "lucide-react-native";
 
 // Rtk
-import { useDeleteFileMutation, useRenameFileMutation, useToggleFileFavoriteMutation } from "@api/fileApi";
+import { useToggleFileFavoriteMutation } from "@api/fileApi";
 
 // Hooks
-import { useOfflineFiles } from "@hooks/useOfflineFiles";
+import { useFileDownload } from "@hooks/useFileDownload";
+import { useIsOffline, useOfflineFiles } from "@hooks/useOfflineFiles";
 
 // Lib
-import backgroundTransfer from "@lib/backgroundTransfer";
 import haptics from "@lib/haptics";
+import { getLocalUri } from "@lib/localFiles";
 
 // Components
-import { Dialog } from "@components/ui/alert-dialog/AlertDialog";
 import Text from "@components/ui/text/Text";
 import MenuSheetRow from "@components/ui/menu-sheet-row/MenuSheetRow";
 import Divider from "@components/ui/divider/Divider";
 
-function ConfirmDialog({ visible = false, title = "", message = "", onConfirm = () => {}, onCancel = () => {} }) {
-  return (
-    <Dialog
-      isOpen={visible}
-      onClose={onCancel}
-      size="md"
-      title={title}
-      contentClassName="bg-surface rounded-2xl p-2"
-      footerClassName="gap-3 mt-2"
-      onCancel={onCancel}
-      onConfirm={onConfirm}
-      confirmLabel="Delete"
-      confirmVariant="destructive"
-    >
-      <Text size="sm" className="text-secondary">
-        {message}
-      </Text>
-    </Dialog>
-  );
-}
-
-function PromptDialog({ visible = false, title = "", initialValue = "", onConfirm = () => {}, onCancel = () => {} }) {
-  const [value, setValue] = useState(initialValue);
-
-  function handleConfirm() {
-    const trimmed = value.trim();
-    if (trimmed && trimmed !== initialValue) {
-      onConfirm(trimmed);
-    }
-  }
-
-  return (
-    <Dialog
-      isOpen={visible}
-      onClose={onCancel}
-      size="md"
-      title={title}
-      contentClassName="bg-surface rounded-2xl p-2"
-      footerClassName="gap-3 mt-2"
-      onCancel={onCancel}
-      onConfirm={handleConfirm}
-      confirmLabel="Save"
-    >
-      <TextInput
-        value={value}
-        onChangeText={setValue}
-        selectTextOnFocus
-        className="border border-border rounded-md px-md py-[10px] text-sm text-neutral"
-      />
-    </Dialog>
-  );
-}
-
 /**
- * Single-file action list. Move/Copy delegate to the caller (`onRequestMove`/
- * `onRequestCopy`) instead of managing their own nested picker sheet — the
- * picker is owned by `FilesBrowserContent` so only one bottom sheet is ever
- * open at a time.
+ * Single-file action list. Rename, move, copy, details and delete need another sheet or dialog, so they are handed to
+ * `ItemActionSheets`, which keeps only one of them open at a time.
+ *
+ * @param {object} file
+ * @param {() => void} onClose
+ * @param {(mode: "rename"|"move"|"copy"|"details"|"delete") => void} onRequest
  */
-export default function FileActionSheet({
-  file = null,
-  onClose = () => {},
-  onRequestMove = () => {},
-  onRequestCopy = () => {},
-}) {
-  const [deleteFile, { isLoading: isDeleting }] = useDeleteFileMutation();
-  const [renameFile, { isLoading: isRenaming }] = useRenameFileMutation();
+export default function FileActionSheet({ file, onClose = () => {}, onRequest = () => {} }) {
   const [toggleFileFavorite, { isLoading: isTogglingFav }] = useToggleFileFavoriteMutation();
+  const isOffline = useIsOffline(file.id);
   const { markOffline, removeOffline } = useOfflineFiles();
+  const { busyAction, download, share, open } = useFileDownload(file);
 
-  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
-  const [showRenamePrompt, setShowRenamePrompt] = useState(false);
-  const [isDownloading, setIsDownloading] = useState(false);
-  const [isSharing, setIsSharing] = useState(false);
   const [isTogglingOffline, setIsTogglingOffline] = useState(false);
 
-  if (!file) return null;
-
   async function handleDownload() {
-    setIsDownloading(true);
-    try {
-      const uri = await backgroundTransfer.download(file.id, file.downloadUrl, file.name);
-      if (uri) await backgroundTransfer.saveToGallery(uri, file.mimeType);
-    } catch (ex) {
-      if (ex.message === "MEDIA_LIBRARY_PERMISSION_DENIED") {
-        Alert.alert(
-          "Permission required",
-          "Go to Settings → Privacy → Photos and grant access to save downloads to your Gallery."
-        );
-      } else {
-        Alert.alert("Download failed", ex.message);
-      }
-    } finally {
-      setIsDownloading(false);
-      onClose();
+    await download();
+    onClose();
+    // Images and videos go to the gallery. Without a copy the download was stopped or has failed.
+    const isInGallery = file.mimeType?.startsWith("image/") || file.mimeType?.startsWith("video/");
+    if (!isInGallery && getLocalUri(file.id)) {
+      Alert.alert("Downloaded", file.name, [
+        { text: "Close", style: "cancel" },
+        { text: "Open", onPress: open },
+      ]);
     }
   }
 
   async function handleShare() {
-    setIsSharing(true);
-    try {
-      const uri = await backgroundTransfer.download(file.id, file.downloadUrl, file.name);
-      if (uri) await Sharing.shareAsync(uri); // null: the user paused or stopped the download
-    } catch (ex) {
-      Alert.alert("Share failed", ex.message);
-    } finally {
-      setIsSharing(false);
-      onClose();
-    }
+    await share();
+    onClose();
   }
 
   async function handleToggleFavourite() {
     haptics.success();
-    await toggleFileFavorite({ id: file.id }).unwrap();
+    await toggleFileFavorite({ id: file.id });
     onClose();
   }
 
   async function handleOfflineToggle() {
     setIsTogglingOffline(true);
     try {
-      if (file.isOffline) {
+      if (isOffline) {
         await removeOffline(file.id);
       } else {
         await markOffline(file);
@@ -150,93 +72,46 @@ export default function FileActionSheet({
     }
   }
 
-  async function handleDeleteConfirm() {
-    setShowDeleteConfirm(false);
-    haptics.warning();
-    await deleteFile({ id: file.id });
-    onClose();
-  }
-
-  async function handleRenameConfirm(name) {
-    setShowRenamePrompt(false);
-    await renameFile({ id: file.id, name });
-    onClose();
-  }
-
   const isFavourite = file.isFavorite ?? false;
-  const isOffline = file.isOffline ?? false;
-
-  const quickActions = [
-    { icon: Download, label: "Download", onPress: handleDownload, loading: isDownloading, tint: "alt" },
-    { icon: Share2, label: "Share", onPress: handleShare, loading: isSharing, tint: "alt" },
-    {
-      icon: isOffline ? WifiOff : Wifi,
-      label: isOffline ? "Remove offline" : "Mark offline",
-      onPress: handleOfflineToggle,
-      loading: isTogglingOffline,
-      tint: isOffline ? "primary" : "neutral",
-    },
-    {
-      icon: Star,
-      label: isFavourite ? "Unfavourite" : "Favourite",
-      onPress: handleToggleFavourite,
-      loading: isTogglingFav,
-      tint: isFavourite ? "warning" : "neutral",
-    },
-  ];
-
-  const editActions = [
-    { icon: Pencil, label: "Rename", onPress: () => setShowRenamePrompt(true), loading: isRenaming, tint: "neutral" },
-    { icon: FolderInput, label: "Move", onPress: () => onRequestMove(file), tint: "neutral" },
-    { icon: Copy, label: "Copy", onPress: () => onRequestCopy(file), tint: "neutral" },
-  ];
-
-  const dangerActions = [
-    { icon: Trash2, label: "Delete", onPress: () => setShowDeleteConfirm(true), loading: isDeleting, danger: true },
-  ];
-
-  function renderRow({ icon, label, onPress, loading = false, danger = false, tint = "neutral" }) {
-    return (
-      <MenuSheetRow
-        key={label}
-        icon={icon}
-        label={label}
-        onPress={onPress}
-        loading={loading}
-        danger={danger}
-        tint={danger ? "danger" : tint}
-      />
-    );
-  }
 
   return (
-    <>
-      <View className="p-4 gap-2">
-        <Text size="sm" bold className="text-secondary mb-2 px-1">
-          {file.name}
-        </Text>
-        <View className="gap-1">{quickActions.map(renderRow)}</View>
-        <Divider spacingSize="sm" />
-        <View className="gap-1">{editActions.map(renderRow)}</View>
-        <Divider spacingSize="sm" />
-        <View className="gap-1">{dangerActions.map(renderRow)}</View>
+    <View className="p-4 gap-2">
+      <Text size="sm" bold className="text-secondary mb-2 px-1">
+        {file.name}
+      </Text>
+      <View className="gap-1">
+        <MenuSheetRow
+          icon={Download}
+          label="Download"
+          tint="alt"
+          loading={busyAction === "download"}
+          onPress={handleDownload}
+        />
+        <MenuSheetRow icon={Share2} label="Share" tint="alt" loading={busyAction === "share"} onPress={handleShare} />
+        <MenuSheetRow
+          icon={isOffline ? WifiOff : Wifi}
+          label={isOffline ? "Remove offline" : "Mark offline"}
+          tint={isOffline ? "primary" : "neutral"}
+          loading={isTogglingOffline}
+          onPress={handleOfflineToggle}
+        />
+        <MenuSheetRow
+          icon={Star}
+          label={isFavourite ? "Unfavourite" : "Favourite"}
+          tint={isFavourite ? "warning" : "neutral"}
+          loading={isTogglingFav}
+          onPress={handleToggleFavourite}
+        />
       </View>
-
-      <ConfirmDialog
-        visible={showDeleteConfirm}
-        title="Delete file"
-        message={`Delete "${file.name}"? This moves it to trash.`}
-        onConfirm={handleDeleteConfirm}
-        onCancel={() => setShowDeleteConfirm(false)}
-      />
-
-      <PromptDialog
-        visible={showRenamePrompt}
-        title="Rename file"
-        initialValue={file.name}
-        onConfirm={handleRenameConfirm}
-        onCancel={() => setShowRenamePrompt(false)}
-      />
-    </>
+      <Divider spacingSize="sm" />
+      <View className="gap-1">
+        <MenuSheetRow icon={Pencil} label="Rename" onPress={() => onRequest("rename")} />
+        <MenuSheetRow icon={FolderInput} label="Move" onPress={() => onRequest("move")} />
+        <MenuSheetRow icon={Copy} label="Copy" onPress={() => onRequest("copy")} />
+        <MenuSheetRow icon={Info} label="Details" onPress={() => onRequest("details")} />
+      </View>
+      <Divider spacingSize="sm" />
+      <MenuSheetRow icon={Trash2} label="Delete" tint="danger" danger onPress={() => onRequest("delete")} />
+    </View>
   );
 }

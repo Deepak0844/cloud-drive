@@ -3,7 +3,13 @@ import { View, FlatList } from "react-native";
 import { UserCheck, UserX } from "lucide-react-native";
 
 // Rtk
-import { useGetUsersQuery, useUpdateUserStatusMutation, useUpdateUserQuotaMutation } from "@api/adminApi";
+import { useGetUsersInfiniteQuery, useUpdateUserStatusMutation, useUpdateUserQuotaMutation } from "@api/adminApi";
+
+// Hooks
+import { usePagedList } from "@hooks/usePagedList";
+
+// Constants
+import { ByteMultipliers } from "@shared-constants";
 
 // Utils
 import { NumberUtils } from "@shared-utils/utils";
@@ -21,6 +27,10 @@ import Text from "@components/ui/text/Text";
 import Button, { ButtonText } from "@components/ui/button/Button";
 import { Input, InputField } from "@components/ui/input/Input";
 import { Dialog } from "@components/ui/alert-dialog/AlertDialog";
+
+// The same limits as in the web app
+const MIN_QUOTA_GB = 1;
+const MAX_QUOTA_GB = 1000;
 
 function UserRow({ user = {}, onToggleStatus = () => {}, onEditQuota = () => {} }) {
   const { colors } = useTheme();
@@ -46,7 +56,7 @@ function UserRow({ user = {}, onToggleStatus = () => {}, onEditQuota = () => {} 
           {NumberUtils.formatBytes(user.used_bytes)} / {NumberUtils.formatBytes(user.quota_bytes)}
         </Text>
         <View className="flex-row gap-2">
-          <Button variant="ghost" size="sm" onPress={() => onToggleStatus(user._id ?? user.id)}>
+          <Button variant="ghost" size="sm" onPress={onToggleStatus}>
             {user.is_active ? (
               <UserX size={14} color={colors.danger.DEFAULT} />
             ) : (
@@ -54,7 +64,7 @@ function UserRow({ user = {}, onToggleStatus = () => {}, onEditQuota = () => {} 
             )}
             <ButtonText>{user.is_active ? "Deactivate" : "Activate"}</ButtonText>
           </Button>
-          <Button variant="ghost" size="sm" onPress={() => onEditQuota(user._id ?? user.id)}>
+          <Button variant="ghost" size="sm" onPress={onEditQuota}>
             <ButtonText>Quota</ButtonText>
           </Button>
         </View>
@@ -64,28 +74,39 @@ function UserRow({ user = {}, onToggleStatus = () => {}, onEditQuota = () => {} 
 }
 
 export default function AdminUsersScreen() {
-  const { data, isLoading, refetch } = useGetUsersQuery();
+  const usersQuery = useGetUsersInfiniteQuery();
+  const { isLoading, isError, refetch } = usersQuery;
+  const { items, isRefreshing, loadMore } = usePagedList(usersQuery);
   const [updateStatus] = useUpdateUserStatusMutation();
-  const [updateQuota] = useUpdateUserQuotaMutation();
+  const [updateQuota, { isLoading: isUpdatingQuota }] = useUpdateUserQuotaMutation();
 
   const [quotaDialog, setQuotaDialog] = useState({ open: false, userId: null });
   const [quotaInput, setQuotaInput] = useState("");
+  const [quotaError, setQuotaError] = useState("");
 
   async function handleToggleStatus(userId, isActive) {
     await updateStatus({ id: userId, is_active: !isActive });
   }
 
-  function handleEditQuota(userId) {
-    setQuotaInput("");
-    setQuotaDialog({ open: true, userId });
+  function handleEditQuota(user) {
+    setQuotaInput(String(Number((user.quota_bytes / ByteMultipliers.GB).toFixed(2))));
+    setQuotaError("");
+    setQuotaDialog({ open: true, userId: user.id });
   }
 
   async function handleConfirmQuota() {
-    const gb = parseFloat(quotaInput);
-    if (!isNaN(gb) && gb > 0) {
-      await updateQuota({ id: quotaDialog.userId, quota_bytes: Math.round(gb * 1024 * 1024 * 1024) });
+    // Some keyboards offer only a comma as the decimal sign
+    const gb = Number(quotaInput.replace(",", "."));
+    if (!(gb >= MIN_QUOTA_GB && gb <= MAX_QUOTA_GB)) {
+      setQuotaError(`Enter a quota from ${MIN_QUOTA_GB} to ${MAX_QUOTA_GB} GB`);
+      return;
     }
-    setQuotaDialog({ open: false, userId: null });
+    try {
+      await updateQuota({ id: quotaDialog.userId, quota_bytes: Math.round(gb * ByteMultipliers.GB) }).unwrap();
+      handleCloseQuota();
+    } catch (ex) {
+      setQuotaError(ex?.data?.message ?? "Could not update the quota. Try again.");
+    }
   }
 
   function handleCloseQuota() {
@@ -98,19 +119,23 @@ export default function AdminUsersScreen() {
 
       <Skeleton loading={isLoading}>
         <FlatList
-          data={data?.items ?? []}
-          keyExtractor={(item) => item._id ?? item.id}
+          data={items}
+          keyExtractor={(item) => item.id}
           renderItem={({ item }) => (
             <UserRow
               user={item}
-              onToggleStatus={(id) => handleToggleStatus(id, item.is_active)}
-              onEditQuota={handleEditQuota}
+              onToggleStatus={() => handleToggleStatus(item.id, item.is_active)}
+              onEditQuota={() => handleEditQuota(item)}
             />
           )}
-          refreshing={false}
+          refreshing={isRefreshing}
           onRefresh={refetch}
+          onEndReached={loadMore}
+          onEndReachedThreshold={0.5}
           contentContainerClassName="py-2"
-          ListEmptyComponent={isLoading ? null : <EmptyState message="No users found" />}
+          ListEmptyComponent={
+            <EmptyState message={isError ? "Could not load users. Pull down to try again." : "No users found"} />
+          }
         />
       </Skeleton>
 
@@ -121,6 +146,7 @@ export default function AdminUsersScreen() {
         onCancel={handleCloseQuota}
         onConfirm={handleConfirmQuota}
         confirmLabel="Update"
+        confirmLoading={isUpdatingQuota}
       >
         <Input>
           <InputField
@@ -130,6 +156,11 @@ export default function AdminUsersScreen() {
             keyboardType="decimal-pad"
           />
         </Input>
+        {quotaError ? (
+          <Text size="xs" className="text-danger mt-2">
+            {quotaError}
+          </Text>
+        ) : null}
       </Dialog>
     </ScreenLayout>
   );

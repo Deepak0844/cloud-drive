@@ -103,8 +103,8 @@ function RowBody({ item = {}, onPress = () => {}, onLongPress = () => {}, onOpen
  * row is swipeable, revealing favorite/delete quick actions, and shows a
  * three-dot button (`onOpenMenu`) as the primary way to open the action
  * sheet — a normal tap, so it doesn't depend on long-press racing the row's
- * own swipe gesture. Other screens (Home, Recent, Favorites, Search) render
- * the plain row with neither.
+ * own swipe gesture. Recent, Favorites and Search show the button without
+ * swiping, Home the plain row with neither.
  *
  * @param {boolean} swipeDisabled - disables swiping while selection mode is active
  */
@@ -142,11 +142,18 @@ export default function FileListItem({
         <View className="flex-row items-center gap-1 px-2">
           <Pressable
             onPress={handleFavorite}
+            accessibilityRole="button"
+            accessibilityLabel={item.isFavorite ? "Unfavourite" : "Favourite"}
             className="w-11 h-11 rounded-xl items-center justify-center bg-warning/10"
           >
             <Star size={18} color={colors.warning.DEFAULT} fill={item.isFavorite ? colors.warning.DEFAULT : "none"} />
           </Pressable>
-          <Pressable onPress={handleDelete} className="w-11 h-11 rounded-xl items-center justify-center bg-danger/10">
+          <Pressable
+            onPress={handleDelete}
+            accessibilityRole="button"
+            accessibilityLabel="Delete"
+            className="w-11 h-11 rounded-xl items-center justify-center bg-danger/10"
+          >
             <Trash2 size={18} color={colors.danger.DEFAULT} />
           </Pressable>
         </View>

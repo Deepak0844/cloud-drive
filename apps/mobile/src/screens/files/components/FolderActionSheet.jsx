@@ -1,111 +1,57 @@
-import React, { useState } from "react";
-import { View, TextInput } from "react-native";
-import { Pencil, FolderInput, Trash2 } from "lucide-react-native";
+import React from "react";
+import { View } from "react-native";
+import { Star, Pencil, FolderInput, Copy, Info, Trash2 } from "lucide-react-native";
 
 // Rtk
-import { useRenameFolderMutation, useDeleteFolderMutation } from "@api/folderApi";
+import { useToggleFolderFavoriteMutation } from "@api/folderApi";
+
+// Lib
+import haptics from "@lib/haptics";
 
 // Components
-import { Dialog } from "@components/ui/alert-dialog/AlertDialog";
 import Text from "@components/ui/text/Text";
 import MenuSheetRow from "@components/ui/menu-sheet-row/MenuSheetRow";
 import Divider from "@components/ui/divider/Divider";
 
 /**
- * Single-folder action list. Move delegates to the caller (`onRequestMove`)
- * instead of managing its own nested picker sheet — the picker is owned by
- * `FilesBrowserContent` so only one bottom sheet is ever open at a time.
+ * Single-folder action list. Like `FileActionSheet`, it hands everything that needs another sheet or dialog to
+ * `ItemActionSheets`.
+ *
+ * @param {object} folder
+ * @param {() => void} onClose
+ * @param {(mode: "rename"|"move"|"copy"|"details"|"delete") => void} onRequest
  */
-export default function FolderActionSheet({ folder = null, onClose = () => {}, onRequestMove = () => {} }) {
-  const [renameFolder, { isLoading: isRenaming }] = useRenameFolderMutation();
-  const [deleteFolder, { isLoading: isDeleting }] = useDeleteFolderMutation();
+export default function FolderActionSheet({ folder, onClose = () => {}, onRequest = () => {} }) {
+  const [toggleFolderFavorite, { isLoading: isTogglingFav }] = useToggleFolderFavoriteMutation();
 
-  const [showRenamePrompt, setShowRenamePrompt] = useState(false);
-  const [renameValue, setRenameValue] = useState("");
-  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
-
-  if (!folder) return null;
-
-  async function handleRenameConfirm() {
-    const trimmed = renameValue.trim();
-    if (trimmed && trimmed !== folder.name) {
-      await renameFolder({ id: folder.id, name: trimmed });
-    }
-    setShowRenamePrompt(false);
+  async function handleToggleFavourite() {
+    haptics.success();
+    await toggleFolderFavorite({ id: folder.id });
     onClose();
   }
 
-  async function handleDeleteConfirm() {
-    setShowDeleteConfirm(false);
-    await deleteFolder({ id: folder.id });
-    onClose();
-  }
+  const isFavourite = folder.is_favorite ?? false;
 
   return (
-    <>
-      <View className="p-4 gap-2">
-        <Text size="sm" bold className="text-secondary mb-2 px-1">
-          {folder.name}
-        </Text>
-        <View className="gap-1">
-          <MenuSheetRow
-            icon={Pencil}
-            label="Rename"
-            tint="neutral"
-            loading={isRenaming}
-            onPress={() => {
-              setRenameValue(folder.name);
-              setShowRenamePrompt(true);
-            }}
-          />
-          <MenuSheetRow icon={FolderInput} label="Move" tint="neutral" onPress={() => onRequestMove(folder)} />
-        </View>
-        <Divider spacingSize="sm" />
+    <View className="p-4 gap-2">
+      <Text size="sm" bold className="text-secondary mb-2 px-1">
+        {folder.name}
+      </Text>
+      <View className="gap-1">
         <MenuSheetRow
-          icon={Trash2}
-          label="Delete"
-          tint="danger"
-          danger
-          loading={isDeleting}
-          onPress={() => setShowDeleteConfirm(true)}
+          icon={Star}
+          label={isFavourite ? "Unfavourite" : "Favourite"}
+          tint={isFavourite ? "warning" : "neutral"}
+          loading={isTogglingFav}
+          onPress={handleToggleFavourite}
         />
+        <MenuSheetRow icon={Pencil} label="Rename" onPress={() => onRequest("rename")} />
+        <MenuSheetRow icon={FolderInput} label="Move" onPress={() => onRequest("move")} />
+        <MenuSheetRow icon={Copy} label="Copy" onPress={() => onRequest("copy")} />
+        <MenuSheetRow icon={Info} label="Details" onPress={() => onRequest("details")} />
       </View>
-
-      <Dialog
-        isOpen={showRenamePrompt}
-        onClose={() => setShowRenamePrompt(false)}
-        size="md"
-        title="Rename folder"
-        contentClassName="bg-surface rounded-2xl p-2"
-        footerClassName="gap-3 mt-2"
-        onCancel={() => setShowRenamePrompt(false)}
-        onConfirm={handleRenameConfirm}
-        confirmLabel="Save"
-      >
-        <TextInput
-          value={renameValue}
-          onChangeText={setRenameValue}
-          selectTextOnFocus
-          className="border border-border rounded-md px-md py-[10px] text-sm text-neutral"
-        />
-      </Dialog>
-
-      <Dialog
-        isOpen={showDeleteConfirm}
-        onClose={() => setShowDeleteConfirm(false)}
-        size="md"
-        title="Delete folder"
-        contentClassName="bg-surface rounded-2xl p-2"
-        footerClassName="gap-3 mt-2"
-        onCancel={() => setShowDeleteConfirm(false)}
-        onConfirm={handleDeleteConfirm}
-        confirmLabel="Delete"
-        confirmVariant="destructive"
-      >
-        <Text size="sm" className="text-secondary">
-          {`Delete "${folder.name}" and its contents? Items move to trash.`}
-        </Text>
-      </Dialog>
-    </>
+      <Divider spacingSize="sm" />
+      <MenuSheetRow icon={Trash2} label="Delete" tint="danger" danger onPress={() => onRequest("delete")} />
+    </View>
   );
 }

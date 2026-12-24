@@ -8,7 +8,7 @@ import { setColorMode } from "@redux-slices/themeSlice";
 import { ErrorActions } from "@redux-slices/errorSlice";
 
 // Rtk
-import { useGetMeQuery, useLogoutMutation } from "@api/authApi";
+import { authApi, useGetMeQuery, useLogoutMutation, useUpdateProfileMutation } from "@api/authApi";
 import { useGetQuotaUsageQuery } from "@api/quotaApi";
 
 // Utils
@@ -75,6 +75,24 @@ const COLOR_MODES = [
   { label: "System", value: "system", Icon: Monitor },
 ];
 
+const NOTIFICATION_SETTINGS = [
+  {
+    name: "email_notifications",
+    label: "Email Notifications",
+    description: "Receive updates about file sharing and system alerts",
+  },
+  {
+    name: "storage_alerts",
+    label: "Storage Alerts",
+    description: "Get notified when your drive usage exceeds 80%",
+  },
+  {
+    name: "security_alerts",
+    label: "Security Alerts",
+    description: "Receive alerts about new sign-ins and password changes",
+  },
+];
+
 export default function SettingsScreen({ navigation = {} }) {
   const dispatch = useDispatch();
   const { colors } = useTheme();
@@ -83,6 +101,7 @@ export default function SettingsScreen({ navigation = {} }) {
   // Auth
   const { data: me, isFetching: fetchingMe, refetch: refetchMe } = useGetMeQuery();
   const [logout, { isLoading: loggingOut }] = useLogoutMutation();
+  const [updateProfile] = useUpdateProfileMutation();
   const { data: quota, isFetching: fetchingQuota, refetch: refetchQuota } = useGetQuotaUsageQuery();
 
   // Biometric
@@ -131,6 +150,20 @@ export default function SettingsScreen({ navigation = {} }) {
       setBiometricLoading(false);
     });
   }, [isAvailable, isEnabled, loadStorageStats]);
+
+  async function handleNotificationToggle(name, value) {
+    const preferences = Object.fromEntries(
+      NOTIFICATION_SETTINGS.map((setting) => [setting.name, me.notification_preferences?.[setting.name] ?? true])
+    );
+    const update = { notification_preferences: { ...preferences, [name]: value } };
+    // The switch moves at once and goes back if the server refuses the change
+    const patch = dispatch(authApi.util.updateQueryData("getMe", undefined, (draft) => ({ ...draft, ...update })));
+    try {
+      await updateProfile(update).unwrap();
+    } catch {
+      patch.undo();
+    }
+  }
 
   async function handleBiometricToggle(value) {
     setBiometricError("");
@@ -251,6 +284,34 @@ export default function SettingsScreen({ navigation = {} }) {
             })}
           </View>
         </GlassCard>
+
+        {/* Notifications */}
+        {me ? (
+          <GlassCard>
+            <Text bold className="mb-3">
+              Notifications
+            </Text>
+            <View className="gap-3">
+              {NOTIFICATION_SETTINGS.map(({ name, label, description }) => (
+                <View key={name} className="flex-row items-center justify-between gap-3">
+                  <View className="flex-1">
+                    <Text size="sm">{label}</Text>
+                    <Text size="xs" className="text-secondary">
+                      {description}
+                    </Text>
+                  </View>
+                  <Switch
+                    value={me.notification_preferences?.[name] ?? true}
+                    onValueChange={(value) => handleNotificationToggle(name, value)}
+                    accessibilityLabel={label}
+                    trackColor={{ false: colors.neutral.light, true: colors.primary.DEFAULT }}
+                    thumbColor={colors.primary.foreground}
+                  />
+                </View>
+              ))}
+            </View>
+          </GlassCard>
+        ) : null}
 
         {/* Security */}
         <GlassCard>

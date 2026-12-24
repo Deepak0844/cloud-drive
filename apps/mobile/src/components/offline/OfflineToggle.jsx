@@ -1,29 +1,50 @@
-import React from "react";
+import React, { useState } from "react";
+import { ActivityIndicator } from "react-native";
 import { CloudDownload, CloudCheck } from "lucide-react-native";
 
 // Hooks
 import { useTheme } from "@theme/useTheme";
-import { useOfflineFiles } from "@hooks/useOfflineFiles";
+import { useIsOffline, useOfflineFiles } from "@hooks/useOfflineFiles";
 
 // Components
 import IconButton from "@components/ui/icon-button/IconButton";
 
-export default function OfflineToggle({ file = null }) {
+export default function OfflineToggle({ file = {} }) {
   const { colors } = useTheme();
+  const isOffline = useIsOffline(file.id);
   const { markOffline, removeOffline } = useOfflineFiles();
+  const [isSaving, setIsSaving] = useState(false);
 
-  if (!file) return null;
+  async function handleSave() {
+    setIsSaving(true);
+    await markOffline(file);
+    setIsSaving(false);
+  }
 
-  if (file.isOffline) {
+  if (isSaving) {
     return (
       <IconButton
-        icon={<CloudCheck size={20} color={colors.primary.DEFAULT} />}
-        onPress={() => removeOffline(file.id)}
+        icon={<ActivityIndicator size="small" />}
+        size="sm"
+        disabled
+        accessibilityLabel="Saving for offline"
       />
     );
   }
 
-  return (
-    <IconButton icon={<CloudDownload size={20} color={colors.neutral.DEFAULT} />} onPress={() => markOffline(file)} />
+  return isOffline ? (
+    <IconButton
+      icon={<CloudCheck size={20} color={colors.primary.DEFAULT} />}
+      onPress={() => removeOffline(file.id)}
+      size="sm"
+      accessibilityLabel="Remove from this phone"
+    />
+  ) : (
+    <IconButton
+      icon={<CloudDownload size={20} color={colors.neutral.DEFAULT} />}
+      onPress={handleSave}
+      size="sm"
+      accessibilityLabel="Keep on this phone"
+    />
   );
 }

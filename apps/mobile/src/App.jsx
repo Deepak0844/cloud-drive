@@ -22,11 +22,13 @@ import { DatabaseGate, DrizzleStudioPlugin } from "@providers/DatabaseGate";
 import AppStatusBar from "@components/statusBar/AppStatusBar";
 import ErrorHandler from "@components/error_handler/ErrorHandler";
 import BiometricLockScreen from "@components/auth/BiometricLockScreen";
+import LiveAlert from "@components/notifications/LiveAlert";
 import PhotoBackupRunner from "@components/transfer/PhotoBackupRunner";
 import TransferResumeOnLaunch from "@components/transfer/TransferResumeOnLaunch";
 
 // Navigation
 import RootNavigator from "@navigation/RootNavigator";
+import { navigationRef } from "@navigation/navigationRef";
 
 // Hooks
 import { useBiometric } from "@hooks/useBiometric";
@@ -123,9 +125,10 @@ function AppContent() {
             <TransferResumeOnLaunch />
             <PhotoBackupRunner />
             <AppStatusBar variant="gradient-light" />
-            <NavigationContainer>
+            <NavigationContainer ref={navigationRef}>
               <RootNavigator />
               <ErrorHandler />
+              <LiveAlert />
               {isAuthenticated && biometricLocked ? (
                 <BiometricLockScreen onUnlock={() => setBiometricLocked(false)} />
               ) : null}

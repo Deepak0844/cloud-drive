@@ -1,13 +1,17 @@
-import React, { useState, useEffect, useMemo } from "react";
-import { View, FlatList, Pressable } from "react-native";
-import { Search, SlidersHorizontal, X } from "lucide-react-native";
+import React, { useState } from "react";
+import { View, Pressable, SectionList } from "react-native";
+import { SlidersHorizontal, X } from "lucide-react-native";
 import { useSelector } from "react-redux";
 
 // Rtk
 import { useGetFilesInfiniteQuery } from "@api/fileApi";
+import { useGetFoldersQuery } from "@api/folderApi";
 
 // Hooks
 import { usePagedList } from "@hooks/usePagedList";
+
+// Utils
+import { DateUtils, NumberUtils } from "@shared-utils/utils";
 
 // Theme
 import { useTheme } from "@theme/useTheme";
@@ -21,14 +25,25 @@ import GlassHeader from "@components/ui/header/GlassHeader";
 import Skeleton from "@components/ui/skeleton/Skeleton";
 import EmptyState from "@components/ui/empty-state/EmptyState";
 import Text from "@components/ui/text/Text";
-import { Input, InputField, InputSlot } from "@components/ui/input/Input";
 
 // Sections
 import FileListItem from "@screens/files/components/FileListItem";
+import FolderListItem from "@screens/files/components/FolderListItem";
+import ItemActionSheets from "@screens/files/components/ItemActionSheets";
+import SearchField from "@screens/files/components/SearchField";
+import SectionHeader from "@screens/files/components/SectionHeader";
 import SearchFiltersPanel from "./components/SearchFiltersPanel";
-import { FILE_CATEGORIES, DATE_PRESETS } from "./components/searchFilters";
+import { FILE_CATEGORIES, DATE_PRESETS, OWN_RANGE, filterFolders } from "./components/searchFilters";
 
-const MB = 1024 * 1024;
+const DATE_FORMAT = "MMM D, YYYY";
+
+function dateLabel({ datePreset, startDate, endDate }) {
+  if (datePreset !== OWN_RANGE) return DATE_PRESETS.find((p) => p.key === datePreset)?.label ?? datePreset;
+  if (startDate && endDate) return DateUtils.constructDateString(startDate, endDate, DATE_FORMAT);
+  return startDate
+    ? `Since ${DateUtils.convertTimestampToDateFormat(startDate, DATE_FORMAT)}`
+    : `Until ${DateUtils.convertTimestampToDateFormat(endDate, DATE_FORMAT)}`;
+}
 
 function activeFilterChips(filters) {
   const chips = [];
@@ -38,14 +53,10 @@ function activeFilterChips(filters) {
       label: FILE_CATEGORIES.find((c) => c.key === filters.category)?.label ?? filters.category,
     });
   }
-  if (filters.datePreset) {
-    chips.push({
-      key: "datePreset",
-      label: DATE_PRESETS.find((p) => p.key === filters.datePreset)?.label ?? filters.datePreset,
-    });
-  }
-  if (filters.minSize) chips.push({ key: "minSize", label: `> ${Math.round(filters.minSize / MB)} MB` });
-  if (filters.maxSize) chips.push({ key: "maxSize", label: `< ${Math.round(filters.maxSize / MB)} MB` });
+  if (filters.datePreset) chips.push({ key: "datePreset", label: dateLabel(filters) });
+  if (filters.minSize) chips.push({ key: "minSize", label: `> ${NumberUtils.formatBytes(filters.minSize)}` });
+  if (filters.maxSize) chips.push({ key: "maxSize", label: `< ${NumberUtils.formatBytes(filters.maxSize)}` });
+  if (filters.tag) chips.push({ key: "tag", label: `Tag: ${filters.tag}` });
   return chips;
 }
 
@@ -53,30 +64,35 @@ export default function SearchScreen({ navigation = {} }) {
   const { colors } = useTheme();
   const isOnline = useSelector((state) => state.offline.isOnline);
   const [searchTerm, setSearchTerm] = useState("");
-  const [debouncedTerm, setDebouncedTerm] = useState("");
   const [filters, setFilters] = useState({});
   const [panelOpen, setPanelOpen] = useState(false);
-
-  useEffect(() => {
-    const timer = setTimeout(() => setDebouncedTerm(searchTerm), 400);
-    return () => clearTimeout(timer);
-  }, [searchTerm]);
-
-  const queryParams = useMemo(() => {
-    const { datePreset: _datePreset, ...serverFilters } = filters;
-    return { search: debouncedTerm, recursive: true, ...serverFilters };
-  }, [debouncedTerm, filters]);
+  const [request, setRequest] = useState(null); // what ItemActionSheets has open
 
   const hasFilters = Object.keys(filters).length > 0;
-  const isIdle = debouncedTerm.length < 2 && !hasFilters;
+  const isIdle = searchTerm.length < 2 && !hasFilters;
+  const skip = isIdle || !isOnline;
 
-  const searchQuery = useGetFilesInfiniteQuery(queryParams, { skip: isIdle || !isOnline });
-  const { data, isLoading, isFetching, isFetchingNextPage } = searchQuery;
-  const { items, loadMore } = usePagedList(searchQuery);
+  const { datePreset: _datePreset, ...serverFilters } = filters;
+  const filesQuery = useGetFilesInfiniteQuery({ search: searchTerm, recursive: true, ...serverFilters }, { skip });
+  // currentData: `data` still holds the results of the previous search until the new ones arrive
+  const { items: files, isRefreshing, loadMore } = usePagedList({ ...filesQuery, data: filesQuery.currentData });
+  // The server returns every matching folder at once; only the files are paged
+  const foldersQuery = useGetFoldersQuery({ search: searchTerm, tag: filters.tag }, { skip });
+  const folders = filterFolders(foldersQuery.currentData?.items ?? [], filters);
 
-  const showSpinner = !isIdle && isOnline && (isLoading || (isFetching && !isFetchingNextPage));
+  const isLoading = [filesQuery, foldersQuery].some(({ currentData, isFetching }) => isFetching && !currentData);
+  const isError = filesQuery.isError || foldersQuery.isError;
   const chips = activeFilterChips(filters);
-  const total = data?.pages[0]?.pagination?.total;
+  const total = folders.length + (filesQuery.currentData?.pages[0]?.pagination?.total ?? files.length);
+  const sections = skip
+    ? []
+    : [
+        { title: "Folders", data: folders },
+        { title: "Files", data: files },
+      ].filter(({ data }) => data.length > 0);
+
+  let emptyMessage = searchTerm ? `No results for "${searchTerm}"` : "No matching files or folders";
+  if (isError) emptyMessage = "The search failed. Pull down to try again.";
 
   function removeFilter(key) {
     setFilters((prev) => {
@@ -90,26 +106,45 @@ export default function SearchScreen({ navigation = {} }) {
     });
   }
 
+  function handleRefresh() {
+    filesQuery.refetch();
+    foldersQuery.refetch();
+  }
+
+  function renderItem({ item }) {
+    const onOpenMenu = () => setRequest({ mode: "menu", items: [item] });
+    return (
+      <View className="px-4">
+        {item.type === "folder" ? (
+          <FolderListItem
+            item={item}
+            onPress={() => navigation.navigate(AppScreens.FOLDER, { folderId: item.id, folderName: item.name })}
+            onLongPress={onOpenMenu}
+            onOpenMenu={onOpenMenu}
+          />
+        ) : (
+          <FileListItem
+            item={item}
+            onPress={() => navigation.navigate(AppScreens.FILE_DETAIL, { file: item, siblings: files })}
+            onLongPress={onOpenMenu}
+            onOpenMenu={onOpenMenu}
+          />
+        )}
+      </View>
+    );
+  }
+
   return (
     <ScreenLayout>
       <GlassHeader title="Search" onBack={navigation.goBack ? () => navigation.goBack() : null} />
 
       <View className="px-4 py-2 flex-row items-center gap-2">
-        <Input className="flex-1 rounded-xl">
-          <InputSlot className="pl-3">
-            <Search size={16} color={colors.neutral.DEFAULT} />
-          </InputSlot>
-          <InputField
-            placeholder="Search files..."
-            value={searchTerm}
-            onChangeText={setSearchTerm}
-            autoCapitalize="none"
-            autoCorrect={false}
-            returnKeyType="search"
-          />
-        </Input>
+        <SearchField className="flex-1" placeholder="Search files and folders..." onSearch={setSearchTerm} />
         <Pressable
           onPress={() => setPanelOpen((prev) => !prev)}
+          accessibilityRole="button"
+          accessibilityLabel="Filters"
+          accessibilityState={{ expanded: panelOpen }}
           className={`flex-row items-center gap-1 h-8 px-2.5 rounded-full border ${panelOpen || hasFilters ? "bg-primary-subtle border-primary" : "border-border"}`}
         >
           <SlidersHorizontal
@@ -126,18 +161,19 @@ export default function SearchScreen({ navigation = {} }) {
         </Pressable>
       </View>
 
-      <SearchFiltersPanel
-        visible={panelOpen}
-        filters={filters}
-        onApply={(next) => {
-          setFilters(next);
-          setPanelOpen(false);
-        }}
-        onClear={() => {
-          setFilters({});
-          setPanelOpen(false);
-        }}
-      />
+      {panelOpen ? (
+        <SearchFiltersPanel
+          filters={filters}
+          onApply={(next) => {
+            setFilters(next);
+            setPanelOpen(false);
+          }}
+          onClear={() => {
+            setFilters({});
+            setPanelOpen(false);
+          }}
+        />
+      ) : null}
 
       {chips.length > 0 ? (
         <View className="flex-row flex-wrap gap-2 px-4 py-2">
@@ -145,6 +181,8 @@ export default function SearchScreen({ navigation = {} }) {
             <Pressable
               key={key}
               onPress={() => removeFilter(key)}
+              accessibilityRole="button"
+              accessibilityLabel={`Remove filter ${label}`}
               className="h-7 px-2.5 rounded-full border flex-row items-center gap-1 bg-primary-subtle border-primary"
             >
               <Text size="2xs" bold className="text-primary-light">
@@ -156,45 +194,39 @@ export default function SearchScreen({ navigation = {} }) {
         </View>
       ) : null}
 
-      {!isIdle && typeof total === "number" ? (
+      {sections.length > 0 && !isLoading ? (
         <Text size="xs" className="text-secondary px-4 py-1">
           {total} result{total === 1 ? "" : "s"}
         </Text>
       ) : null}
 
-      <Skeleton loading={showSpinner}>
-        <FlatList
-          data={isIdle ? [] : items}
+      <Skeleton loading={isLoading}>
+        <SectionList
+          sections={sections}
           keyExtractor={(item) => item.id}
-          renderItem={({ item }) => (
-            <FileListItem
-              item={item}
-              onPress={() => navigation.navigate(AppScreens.FILE_DETAIL, { file: item })}
-              onLongPress={() => {}}
-            />
-          )}
-          onEndReached={loadMore}
+          renderItem={renderItem}
+          renderSectionHeader={({ section }) => <SectionHeader title={section.title} />}
+          ItemSeparatorComponent={() => <View className="h-2" />}
+          refreshing={isRefreshing}
+          onRefresh={skip ? undefined : handleRefresh}
+          onEndReached={skip ? undefined : loadMore}
           onEndReachedThreshold={0.4}
-          ItemSeparatorComponent={() => <View className="h-px bg-border mx-4" />}
+          contentContainerClassName="pb-4"
+          stickySectionHeadersEnabled={false}
+          keyboardShouldPersistTaps="handled"
           ListEmptyComponent={
-            showSpinner ? null : !isOnline ? (
-              <View className="flex-1 items-center justify-center px-4 pt-16">
-                <Text size="sm" className="text-secondary text-center">
-                  Search requires an internet connection
-                </Text>
-              </View>
-            ) : isIdle ? (
-              <View className="flex-1 items-center justify-center px-4 pt-16">
-                <Text size="sm" className="text-secondary text-center">
-                  Type to search
-                </Text>
-              </View>
+            skip ? (
+              <Text size="sm" className="text-secondary text-center px-4 pt-16">
+                {isOnline ? "Type to search" : "Search requires an internet connection"}
+              </Text>
             ) : (
-              <EmptyState message={debouncedTerm ? `No results for "${debouncedTerm}"` : "No matching files"} />
+              <EmptyState message={emptyMessage} />
             )
           }
         />
       </Skeleton>
+
+      <ItemActionSheets request={request} setRequest={setRequest} />
     </ScreenLayout>
   );
 }
