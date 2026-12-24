@@ -4,14 +4,15 @@ import { View, TextInput } from "react-native";
 // Rtk
 import { useUpdatePasswordMutation } from "@api/authApi";
 
+// Utils
+import { getPasswordError } from "@utils/passwordRules";
+
 // Theme
 import { useTheme } from "@theme/useTheme";
 
 // Components
 import { Dialog } from "@components/ui/alert-dialog/AlertDialog";
 import Text from "@components/ui/text/Text";
-
-const MIN_PASSWORD_LENGTH = 8;
 
 export default function ChangePasswordDialog({ visible = false, onClose = () => {} }) {
   const { colors } = useTheme();
@@ -35,8 +36,9 @@ export default function ChangePasswordDialog({ visible = false, onClose = () => 
 
   async function handleConfirm() {
     setError("");
-    if (newPassword.length < MIN_PASSWORD_LENGTH) {
-      setError(`New password must be at least ${MIN_PASSWORD_LENGTH} characters`);
+    const passwordError = getPasswordError(newPassword);
+    if (passwordError) {
+      setError(passwordError);
       return;
     }
     if (newPassword !== confirmPassword) {

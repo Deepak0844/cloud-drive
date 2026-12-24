@@ -91,7 +91,7 @@ function AppContent() {
     Notifications.requestPermissionsAsync().then(({ status }) => {
       if (status === "granted") {
         Notifications.getExpoPushTokenAsync()
-          .then(({ data: pushToken }) => registerPushToken(pushToken))
+          .then(({ data: pushToken }) => registerPushToken({ token: pushToken }))
           .catch(() => {});
       }
     });

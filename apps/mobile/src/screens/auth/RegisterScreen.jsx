@@ -5,6 +5,9 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { Mail, Eye, EyeOff, User, Check, ChevronLeft } from "lucide-react-native";
 
+// Utils
+import { getPasswordError } from "@utils/passwordRules";
+
 // Theme
 import { useTheme } from "@theme/useTheme";
 
@@ -27,7 +30,10 @@ const schema = z
   .object({
     name: z.string().min(1, "Name is required"),
     email: z.email("Enter a valid email"),
-    password: z.string().min(1, "Password is required").min(12, "Password must be at least 12 characters"),
+    password: z.string().superRefine((password, ctx) => {
+      const message = getPasswordError(password);
+      if (message) ctx.addIssue({ code: "custom", message });
+    }),
     confirmPassword: z.string().min(1, "Please confirm your password"),
   })
   .refine((data) => data.password === data.confirmPassword, {

@@ -391,11 +391,7 @@ export default function SettingsScreen({ navigation = {} }) {
         currentName={me?.name ?? ""}
         onClose={() => setShowEditProfile(false)}
       />
-      <QuotaRequestDialog
-        visible={showQuotaRequest}
-        currentQuotaBytes={quota?.quota_bytes ?? 0}
-        onClose={() => setShowQuotaRequest(false)}
-      />
+      <QuotaRequestDialog visible={showQuotaRequest} onClose={() => setShowQuotaRequest(false)} />
     </ScreenLayout>
   );
 }

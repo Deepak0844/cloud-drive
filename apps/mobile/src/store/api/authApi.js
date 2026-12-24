@@ -118,6 +118,16 @@ const updatePasswordMutation = () => ({
     body,
     suppressGlobalError: true,
   }),
+  // The change ends every session and starts a new one, so the old tokens no longer work
+  async onQueryStarted(_arg, { queryFulfilled }) {
+    try {
+      const { accessToken, refreshToken } = (await queryFulfilled).data.data;
+      await TokenStorage.setAccessToken(accessToken);
+      await TokenStorage.setRefreshToken(refreshToken);
+    } catch {
+      // password not changed — the dialog shows the reason
+    }
+  },
 });
 
 const refreshTokenMutation = () => ({

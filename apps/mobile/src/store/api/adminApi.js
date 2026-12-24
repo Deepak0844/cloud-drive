@@ -56,7 +56,7 @@ const approveQuotaMutation = () => ({
   query: ({ id }) => ({
     url: UrlUtils.format(AdminUrls.quotaRequest, { id }),
     method: HttpMethods.patch,
-    body: { status: "approved" },
+    body: { status: "APPROVED" },
   }),
   invalidatesTags: [
     ApiTagTypes.ADMIN_QUOTA_REQUESTS,
@@ -70,7 +70,7 @@ const rejectQuotaMutation = () => ({
   query: ({ id }) => ({
     url: UrlUtils.format(AdminUrls.quotaRequest, { id }),
     method: HttpMethods.patch,
-    body: { status: "rejected" },
+    body: { status: "REJECTED" },
   }),
   invalidatesTags: [ApiTagTypes.ADMIN_QUOTA_REQUESTS, ApiTagTypes.ADMIN_USERS],
 });

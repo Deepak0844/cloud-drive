@@ -52,7 +52,7 @@ jobs:
       - run: npm run build -w apps/web
 
   phone:
-    name: Phone app bundles
+    name: Phone app tests and bundles
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
@@ -64,5 +64,6 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - run: npm test -w apps/mobile
       - run: npx expo export --platform ios --platform android --output-dir "$RUNNER_TEMP/bundles"
         working-directory: apps/mobile
