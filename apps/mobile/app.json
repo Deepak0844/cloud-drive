@@ -6,11 +6,11 @@
     "version": "0.0.1",
     "orientation": "default",
     "userInterfaceStyle": "automatic",
-    "icon": "./assets/splash-icon.png",
+    "icon": "./assets/app-icon.png",
     "android": {
       "package": "com.clouddrive.app",
       "adaptiveIcon": {
-        "foregroundImage": "./assets/splash-icon.png",
+        "foregroundImage": "./assets/app-icon.png",
         "backgroundColor": "#0f172a"
       },
       "softwareKeyboardLayoutMode": "pan",
@@ -38,7 +38,9 @@
         "expo-build-properties",
         {
           "android": {
-            "usesCleartextTraffic": true
+            "usesCleartextTraffic": true,
+            "enableMinifyInReleaseBuilds": true,
+            "enableShrinkResourcesInReleaseBuilds": true
           }
         }
       ],

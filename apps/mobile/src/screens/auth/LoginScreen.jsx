@@ -70,6 +70,7 @@ function LoginForm({
             </Text>
             <Input isInvalid={!!errors.email} className="rounded-xl">
               <InputField
+                className="text-white"
                 placeholder="email@example.com"
                 keyboardType="email-address"
                 autoCapitalize="none"
@@ -101,6 +102,7 @@ function LoginForm({
             </Text>
             <Input isInvalid={!!errors.password} className="rounded-xl">
               <InputField
+                className="text-white"
                 placeholder="Enter your password"
                 secureTextEntry={!showPassword}
                 autoComplete="current-password"

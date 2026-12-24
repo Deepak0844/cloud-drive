@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import { View, Pressable } from "react-native";
 import ReanimatedSwipeable from "react-native-gesture-handler/ReanimatedSwipeable";
+import Animated, { useAnimatedStyle } from "react-native-reanimated";
 import { File, Star, Trash2 } from "lucide-react-native";
 
 // Rtk
@@ -51,6 +52,12 @@ function TransferProgressBar({ fileId }) {
       <View className="h-full bg-primary rounded-full" style={{ width: `${pct}%` }} />
     </View>
   );
+}
+
+// Hidden while the row is closed: the card is translucent, so the actions would show through it
+function SwipeActions({ progress, children }) {
+  const style = useAnimatedStyle(() => ({ opacity: progress.value === 0 ? 0 : 1 }));
+  return <Animated.View style={style}>{children}</Animated.View>;
 }
 
 function RowBody({ item = {}, onPress = () => {}, onLongPress = () => {}, onOpenMenu = null }) {
@@ -129,16 +136,21 @@ export default function FileListItem({
     onRequestDelete(item);
   }
 
-  function renderRightActions() {
+  function renderRightActions(progress) {
     return (
-      <View className="flex-row items-center gap-1 px-2">
-        <Pressable onPress={handleFavorite} className="w-11 h-11 rounded-xl items-center justify-center bg-warning/10">
-          <Star size={18} color={colors.warning.DEFAULT} fill={item.isFavorite ? colors.warning.DEFAULT : "none"} />
-        </Pressable>
-        <Pressable onPress={handleDelete} className="w-11 h-11 rounded-xl items-center justify-center bg-danger/10">
-          <Trash2 size={18} color={colors.danger.DEFAULT} />
-        </Pressable>
-      </View>
+      <SwipeActions progress={progress}>
+        <View className="flex-row items-center gap-1 px-2">
+          <Pressable
+            onPress={handleFavorite}
+            className="w-11 h-11 rounded-xl items-center justify-center bg-warning/10"
+          >
+            <Star size={18} color={colors.warning.DEFAULT} fill={item.isFavorite ? colors.warning.DEFAULT : "none"} />
+          </Pressable>
+          <Pressable onPress={handleDelete} className="w-11 h-11 rounded-xl items-center justify-center bg-danger/10">
+            <Trash2 size={18} color={colors.danger.DEFAULT} />
+          </Pressable>
+        </View>
+      </SwipeActions>
     );
   }
 

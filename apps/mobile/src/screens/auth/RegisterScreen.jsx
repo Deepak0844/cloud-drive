@@ -155,6 +155,7 @@ function RegisterForm({
             </Text>
             <Input isInvalid={!!errors.name} className="rounded-xl">
               <InputField
+                className="text-white"
                 placeholder="Your name"
                 autoComplete="name"
                 value={value}
@@ -184,6 +185,7 @@ function RegisterForm({
             </Text>
             <Input isInvalid={!!errors.email} className="rounded-xl">
               <InputField
+                className="text-white"
                 placeholder="email@example.com"
                 keyboardType="email-address"
                 autoCapitalize="none"
@@ -215,6 +217,7 @@ function RegisterForm({
             </Text>
             <Input isInvalid={!!errors.password} className="rounded-xl">
               <InputField
+                className="text-white"
                 placeholder="At least 12 characters"
                 secureTextEntry={!showPassword}
                 autoComplete="new-password"
@@ -248,6 +251,7 @@ function RegisterForm({
               </Text>
               <Input isInvalid={!!errors.confirmPassword} className="rounded-xl">
                 <InputField
+                  className="text-white"
                   placeholder="Repeat your password"
                   secureTextEntry={true}
                   autoComplete="new-password"
