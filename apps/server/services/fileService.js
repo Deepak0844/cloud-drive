@@ -25,6 +25,7 @@ import logger from "#utils/logger.js";
 import FormatUtils from "#utils/formatUtils.js";
 import FileUtils from "#utils/fileUtils.js";
 import FolderUtils from "#utils/folderUtils.js";
+import IntegrityUtils from "#utils/integrityUtils.js";
 import MetadataService from "#services/metadataService.js";
 import CryptoUtils from "#utils/cryptoUtils.js";
 import MediaUtils from "#utils/mediaUtils.js";
@@ -338,7 +339,7 @@ async function getUniqueFilename(userId, folderId, originalName) {
  * The copy gets its own stable physical path based on its new DB ObjectId.
  */
 async function copyFileInternal(userId, fileId, targetFolderId) {
-  const sourceFile = await File.findOne({ _id: fileId, user: userId });
+  const sourceFile = await File.findOne({ _id: fileId, user: userId }).select("+integrity_hmac");
   if (!sourceFile) {
     return;
   }
@@ -371,7 +372,10 @@ async function copyFileInternal(userId, fileId, targetFolderId) {
 
   // Copy physical file
   if (fs.existsSync(sourceFile.storage_path)) {
-    fs.copyFileSync(sourceFile.storage_path, newPath);
+    // Copied under a hidden name first, so a storage sync that runs now does not see a half-copied file
+    const partialPath = path.join(path.dirname(newPath), `.${path.basename(newPath)}`);
+    await fs.promises.copyFile(sourceFile.storage_path, partialPath);
+    await fs.promises.rename(partialPath, newPath);
   }
 
   newFile.storage_path = newPath;
@@ -546,21 +550,9 @@ async function finalizeUploadedFile({
   const stablePath = getPhysicalFilePath(userId, fileId.toString(), `.${finalExtension}`);
 
   const plaintextKey = CryptoUtils.unwrapUserKey(user.encryption_key_wrapped);
-  const cipher = CryptoUtils.getCipherStream(plaintextKey, iv);
 
-  // 3. Encrypt and save to disk
-  await new Promise((resolve, reject) => {
-    const readStream = fs.createReadStream(finalUploadPath);
-    const writeStream = fs.createWriteStream(stablePath);
-
-    readStream.pipe(cipher).pipe(writeStream).on("finish", resolve).on("error", reject);
-
-    readStream.on("error", reject);
-    cipher.on("error", reject);
-  });
-
-  // 3a. Compute HMAC over the ciphertext for storage-integrity verification on download
-  const integrityHmac = await CryptoUtils.computeFileHmac(plaintextKey, stablePath);
+  // 3. Encrypt and save to disk. The HMAC detects damage to the stored file later.
+  const integrityHmac = await CryptoUtils.encryptFile(plaintextKey, iv, finalUploadPath, stablePath);
 
   // 4. Cleanup final temp file
   await fs.promises.unlink(finalUploadPath).catch(() => {});
@@ -855,8 +847,13 @@ async function getPlaybackInfo(userId, fileId) {
 /**
  * Fetch file record and decryption credentials for a user.
  * Used by controllers that need to stream/decrypt file bytes.
+ *
+ * @param {string} userId
+ * @param {string} fileId
+ * @param {{ check?: boolean, skipLarge?: boolean }} options  check: false when the stored file itself is not
+ *   served; skipLarge: see IntegrityUtils.assertFileIntact
  */
-async function getFileWithKey(userId, fileId) {
+async function getFileWithKey(userId, fileId, { check = true, skipLarge = false } = {}) {
   const file = await File.findOne({ _id: fileId, user: userId }).select("+integrity_hmac");
   if (!file) {
     throw new AppError(ErrorMessages.FILE_NOT_FOUND, HttpStatus.NOT_FOUND);
@@ -869,14 +866,8 @@ async function getFileWithKey(userId, fileId) {
 
   const plaintextKey = CryptoUtils.unwrapUserKey(user.encryption_key_wrapped);
 
-  if (file.integrity_hmac) {
-    const valid = await CryptoUtils.verifyFileHmac(plaintextKey, file.storage_path, file.integrity_hmac);
-    if (!valid) {
-      logger.error(`[FileService] HMAC verification failed for file ${file._id} — storage may be corrupted`);
-      throw new AppError("Storage integrity check failed", HttpStatus.INTERNAL_SERVER_ERROR);
-    }
-  } else {
-    logger.warn(`[FileService] integrity_hmac absent for file ${file._id} — legacy file`);
+  if (check) {
+    await IntegrityUtils.assertFileIntact(file, plaintextKey, { skipLarge });
   }
 
   const iv = Buffer.from(file.encryption_iv, "hex");

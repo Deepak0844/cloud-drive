@@ -1,5 +1,6 @@
 import crypto from "crypto";
 import fs from "fs";
+import { pipeline } from "stream/promises";
 import Env from "#config/env.js";
 import logger from "#utils/logger.js";
 
@@ -8,6 +9,7 @@ const ALGORITHM = "aes-256-ctr";
 const WRAP_ALGORITHM = "aes-256-gcm"; // Authenticated encryption for the KEK->DEK mapping
 const IV_LENGTH = 16;
 const KEY_LENGTH = 32;
+const COPY_BUFFER_BYTES = 1024 * 1024; // fewer, larger reads suit network storage
 
 /**
  * Parses the Master Key (KEK) from environment variables safely.
@@ -188,6 +190,38 @@ function getDecipherForRange(userKey, iv, startOffset) {
 }
 
 /**
+ * Encrypts a file and computes the HMAC-SHA256 of the ciphertext in the same pass, so the stored file
+ * does not have to be read back. A partly written destination is removed on failure.
+ *
+ * @param {Buffer} userKey - Unwrapped plaintext DEK (32 bytes)
+ * @param {Buffer} iv - The 16-byte IV for the file
+ * @param {string} sourcePath
+ * @param {string} destPath
+ * @returns {Promise<string>} Hex-encoded HMAC digest
+ */
+async function encryptFile(userKey, iv, sourcePath, destPath) {
+  const hmac = crypto.createHmac("sha256", userKey);
+  async function* updateHmac(chunks) {
+    for await (const chunk of chunks) {
+      hmac.update(chunk);
+      yield chunk;
+    }
+  }
+  try {
+    await pipeline(
+      fs.createReadStream(sourcePath, { highWaterMark: COPY_BUFFER_BYTES }),
+      getCipherStream(userKey, iv),
+      updateHmac,
+      fs.createWriteStream(destPath)
+    );
+  } catch (ex) {
+    await fs.promises.rm(destPath, { force: true });
+    throw ex;
+  }
+  return hmac.digest("hex");
+}
+
+/**
  * Computes HMAC-SHA256 over the ciphertext bytes of a stored file.
  * Keyed with the user's plaintext DEK so integrity is user-scoped.
  *
@@ -232,6 +266,7 @@ const CryptoUtils = {
   getCipherStream,
   getDecipherStream,
   getDecipherForRange,
+  encryptFile,
   computeFileHmac,
   verifyFileHmac,
 };

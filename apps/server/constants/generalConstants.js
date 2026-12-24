@@ -44,6 +44,7 @@ export const ErrorMessages = {
   INVALID_CREDENTIALS: "Invalid credentials",
   USER_NOT_FOUND: "User not found",
   UPLOAD_NOT_FOUND: "Upload session not found",
+  INTEGRITY_CHECK_FAILED: "Storage integrity check failed",
   NO_CHUNKS_FOUND: "No chunks found for this upload",
   FILE_NOT_FOUND: "File not found",
   FOLDER_NOT_FOUND: "Folder not found",
@@ -181,6 +182,15 @@ export const CookieConfig = {
   MAX_AGE_MS: 7 * 24 * 60 * 60 * 1000, // 7 days — kept for backward compat
   ACCESS_MAX_AGE_MS: 15 * 60 * 1000, // 15 minutes for access token
   REFRESH_MAX_AGE_MS: 7 * 24 * 60 * 60 * 1000, // 7 days for refresh token
+};
+
+/**
+ * Checks for damaged files in storage (see integrityUtils.js)
+ */
+export const IntegrityConfig = {
+  // Files up to this size are checked before they are served, larger ones in the background
+  CHECK_FIRST_MAX_BYTES: 16 * 1024 * 1024,
+  MAX_REMEMBERED_FILES: 10000,
 };
 
 /**

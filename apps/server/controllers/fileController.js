@@ -1,6 +1,7 @@
 // Native modules
 import fs from "fs";
 import path from "path";
+import { pipeline } from "stream/promises";
 
 // Services
 import FileService from "#services/fileService.js";
@@ -26,6 +27,7 @@ import ResponseUtils from "#utils/responseUtils.js";
 import MediaUtils from "#utils/mediaUtils.js";
 import StreamingUtils from "#utils/streamingUtils.js";
 import CryptoUtils from "#utils/cryptoUtils.js";
+import IntegrityUtils from "#utils/integrityUtils.js";
 import HlsCacheUtils from "#utils/hlsCacheUtils.js";
 import HlsSessionUtils from "#utils/hlsSessionUtils.js";
 import { decryptToTemp } from "#utils/mediaCore.js";
@@ -58,7 +60,7 @@ export const uploadFile = asyncHandler(async (req, res) => {
 });
 
 export const downloadFile = asyncHandler(async (req, res) => {
-  const { file, plaintextKey, iv } = await FileService.getFileWithKey(req.user.id, req.params.id);
+  const { file, plaintextKey, iv } = await FileService.getFileWithKey(req.user.id, req.params.id, { skipLarge: true });
 
   if (!fs.existsSync(file.storage_path)) {
     return ResponseUtils.error(res, ErrorMessages.PHYSICAL_FILE_NOT_FOUND, HttpStatus.NOT_FOUND);
@@ -67,33 +69,32 @@ export const downloadFile = asyncHandler(async (req, res) => {
   file.last_opened_at = new Date();
   await file.save();
 
+  const source = await fs.promises.open(file.storage_path); // before the headers, so a failure is reported
   const decipherStream = CryptoUtils.getDecipherStream(plaintextKey, iv);
   const encodedName = encodeURIComponent(file.original_name || file.name);
   res.setHeader("Content-Type", file.mime_type || "application/octet-stream");
   res.setHeader("Content-Disposition", `attachment; filename*=UTF-8''${encodedName}`);
   res.setHeader("Content-Length", file.size_bytes);
 
-  const readStream = fs.createReadStream(file.storage_path);
-  readStream.on("error", (err) => {
-    logger.error(`[Download] Read stream error for ${file._id}: ${err.message}`);
-    if (!res.headersSent) {
-      res.status(500).end();
-    }
-  });
-  decipherStream.on("error", (err) => {
-    logger.error(`[Download] Decipher error for ${file._id}: ${err.message}`);
-    if (!res.headersSent) {
-      res.status(500).end();
-    }
-  });
-
-  readStream.pipe(decipherStream).pipe(res);
+  try {
+    await pipeline(
+      source.createReadStream(),
+      IntegrityUtils.createCheckStream(file, plaintextKey),
+      decipherStream,
+      res
+    );
+  } catch (ex) {
+    // Also reached when the user cancels. The headers are sent, so the broken connection is the signal.
+    logger.warn(`[Download] Stopped before the end for ${file._id}: ${ex.message}`);
+  }
 });
 
 export const getFilePreview = asyncHandler(async (req, res) => {
-  const { file, plaintextKey, iv } = await FileService.getFileWithKey(req.user.id, req.params.id);
-
   const isThumbnail = req.query.thumbnail === "true";
+  const { file, plaintextKey, iv } = await FileService.getFileWithKey(req.user.id, req.params.id, {
+    check: !isThumbnail,
+  });
+
   if (!isThumbnail) {
     file.last_opened_at = new Date();
     await file.save();
