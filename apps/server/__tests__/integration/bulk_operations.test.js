@@ -1,5 +1,5 @@
 import { jest } from "@jest/globals";
-import request from "supertest";
+import request from "#test-helpers/request.helper.js";
 import fs from "fs";
 import os from "os";
 import path from "path";

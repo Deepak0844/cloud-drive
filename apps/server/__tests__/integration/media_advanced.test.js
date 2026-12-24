@@ -1,5 +1,5 @@
 import { jest } from "@jest/globals";
-import request from "supertest";
+import request from "#test-helpers/request.helper.js";
 import fs from "fs";
 import fsPromises from "fs/promises";
 import path from "path";
@@ -375,17 +375,51 @@ describe("Advanced Media API", () => {
     it("does not spawn duplicate sessions for concurrent requests on the same file", async () => {
       const fixture = await makeTestVideo(60);
       const fileId = new mongoose.Types.ObjectId().toString();
-      const source = makeSource(fixture);
+      const source = jest.fn(makeSource(fixture));
 
-      const [r0, r1] = await Promise.all([
-        HlsSessionUtils.ensureSegment(NAS, fileId, 0, source, false),
-        HlsSessionUtils.ensureSegment(NAS, fileId, 1, source, false),
-      ]);
+      const first = HlsSessionUtils.ensureSegment(NAS, fileId, 0, source, false);
+      await waitFor(() => source.mock.calls.length > 0, 8000, 1); // seg-0 is the first to start a session
+      const second = HlsSessionUtils.ensureSegment(NAS, fileId, 1, source, false);
 
-      expect(r0.ready).toBe(true);
-      expect(r1.ready).toBe(true);
-      // Exactly one session served both segments
-      expect(HlsSessionUtils.getActiveSessionCount()).toBe(1);
+      expect((await first).ready).toBe(true);
+      expect((await second).ready).toBe(true);
+      // Each session fetches its source once, so one session served both segments. It may have ended by now.
+      expect(source).toHaveBeenCalledTimes(1);
+
+      HlsSessionUtils.killSession(fileId);
+      await waitFor(() => HlsSessionUtils.getActiveSessionCount() === 0);
+    });
+
+    it("test_ensureSegment_laterSegmentAskedFirst_bothAreReady", async () => {
+      const source = makeSource(await makeTestVideo(60));
+      const fileId = new mongoose.Types.ObjectId().toString();
+
+      const second = HlsSessionUtils.ensureSegment(NAS, fileId, 1, source, false);
+      await waitFor(() => HlsSessionUtils.getActiveSessionCount() === 1, 8000, 1);
+      const first = HlsSessionUtils.ensureSegment(NAS, fileId, 0, source, false); // restarts the session
+
+      expect((await first).ready).toBe(true);
+      expect((await second).ready).toBe(true);
+
+      HlsSessionUtils.killSession(fileId);
+      await waitFor(() => HlsSessionUtils.getActiveSessionCount() === 0);
+    });
+
+    it("test_ensureSegment_restartFails_givesSlotBack", async () => {
+      const source = makeSource(await makeTestVideo(60));
+      const failing = () => Promise.reject(new Error("disk is full"));
+
+      // As often as there are slots
+      for (let round = 0; round < HlsConfig.MAX_CONCURRENT_TRANSCODE_SESSIONS; round++) {
+        const fileId = new mongoose.Types.ObjectId().toString();
+        const first = HlsSessionUtils.ensureSegment(NAS, fileId, 1, source, false);
+        await waitFor(() => HlsSessionUtils.getActiveSessionCount() === 1, 8000, 1);
+        await expect(HlsSessionUtils.ensureSegment(NAS, fileId, 0, failing, false)).rejects.toThrow("disk is full");
+        await first;
+      }
+      const fileId = new mongoose.Types.ObjectId().toString();
+
+      expect((await HlsSessionUtils.ensureSegment(NAS, fileId, 0, source, false)).ready).toBe(true);
 
       HlsSessionUtils.killSession(fileId);
       await waitFor(() => HlsSessionUtils.getActiveSessionCount() === 0);

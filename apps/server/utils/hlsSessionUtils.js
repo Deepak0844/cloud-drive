@@ -165,11 +165,9 @@ function startSession(baseStoragePath, fileId, anchorSegment, sourcePath, isAudi
 
   // Track progress: advance highestWritten as segments appear on disk
   session.pollTimer = setInterval(async () => {
-    while (true) {
-      const next = session.highestWritten + 1;
-      const ready = await HlsCacheUtils.isSegmentCached(baseStoragePath, fileId, next).catch(() => false);
-      if (!ready) { break; }
-      session.highestWritten = next;
+    const isReady = (index) => HlsCacheUtils.isSegmentCached(baseStoragePath, fileId, index).catch(() => false);
+    while (await isReady(session.highestWritten + 1)) {
+      session.highestWritten += 1;
     }
   }, HlsConfig.SEGMENT_POLL_MS);
 
@@ -212,6 +210,29 @@ function startSession(baseStoragePath, fileId, anchorSegment, sourcePath, isAudi
     cleanup(`error ${err.message}`);
   });
 
+  return session;
+}
+
+/**
+ * Decrypts the source and starts a session in the slot the caller holds. If that is not possible, it gives
+ * the slot back and removes the decrypted source.
+ *
+ * @returns {Promise<object>} The session
+ */
+async function openSession(baseStoragePath, fileId, anchorSegment, getSource, isAudioOnly) {
+  let source;
+  let session = null;
+  try {
+    source = await getSource();
+    session = startSession(baseStoragePath, fileId, anchorSegment, source, isAudioOnly);
+  } finally {
+    if (!session) {
+      releaseSlot();
+      if (source) {
+        await fsPromises.rm(source, { force: true });
+      }
+    }
+  }
   return session;
 }
 
@@ -333,37 +354,35 @@ async function ensureSegment(baseStoragePath, fileId, segmentIndex, getSource, i
           oldSession.proc.once("close", resolve);
         }
       });
-      let source;
-      try {
-        source = await getSource();
-      } catch (err) {
-        // We took implicit ownership of the concurrency slot from the superseded session.
-        // Since we cannot start a replacement, return the slot so the pool is not drained.
-        oldSession.superseded = false; // allow cleanup() to releaseSlot() normally
-        throw err;
-      }
-      session = startSession(baseStoragePath, fileId, segmentIndex, source, isAudioOnly);
+      session = await openSession(baseStoragePath, fileId, segmentIndex, getSource, isAudioOnly);
     } else {
       // No session: acquire a slot then start one
       const gotSlot = await acquireSlot(HlsConfig.SEGMENT_WAIT_MS);
       if (!gotSlot) {
         return { ready: false, reason: "no-slot" };
       }
-      let source;
-      try {
-        source = await getSource();
-      } catch (err) {
-        releaseSlot();
-        throw err;
-      }
-      session = startSession(baseStoragePath, fileId, segmentIndex, source, isAudioOnly);
+      session = await openSession(baseStoragePath, fileId, segmentIndex, getSource, isAudioOnly);
     }
   } finally {
     lock.release();
   }
 
   // 3. Bounded wait for the segment (outside the lock — does not block other requests)
-  return waitForSegment(baseStoragePath, fileId, segmentIndex, session);
+  const result = await waitForSegment(baseStoragePath, fileId, segmentIndex, session);
+  if (result.ready || !session.superseded) {
+    return result;
+  }
+
+  // 4. A request for another segment restarted the session meanwhile, for example when a player asks for
+  //    seg-0 and seg-1 together and seg-1 comes first. Wait for the new session if it gets here too.
+  const restart = acquireFileLock(fileId);
+  await restart.acquired;
+  const successor = sessions.get(fileId);
+  restart.release();
+  if (successor && isProgressingToward(successor)) {
+    return waitForSegment(baseStoragePath, fileId, segmentIndex, successor);
+  }
+  return (await isCached()) ? { ready: true } : result;
 }
 
 /**

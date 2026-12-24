@@ -1,4 +1,4 @@
-import request from "supertest";
+import request from "#test-helpers/request.helper.js";
 import { jest } from "@jest/globals";
 
 // App
