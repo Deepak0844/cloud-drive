@@ -1,5 +1,5 @@
 import PropTypes from "prop-types";
-import React from "react";
+import React, { Suspense, lazy } from "react";
 import { AlertCircle, Download, File, FileText } from "lucide-react";
 import { motion } from "framer-motion";
 
@@ -9,8 +9,23 @@ import { FileCategories } from "@shared-constants/constants";
 // Components
 import { Button } from "@components/ui/button";
 import Loader from "@components/common/Loader";
-import AudioPlayer from "@components/media/AudioPlayer";
-import VideoPlayer from "@components/media/VideoPlayer";
+
+// The media player is a large library, so it is downloaded when a video or song is first opened
+const AudioPlayer = lazy(() => import("@components/media/AudioPlayer"));
+const VideoPlayer = lazy(() => import("@components/media/VideoPlayer"));
+
+function PreviewLoader({ label }) {
+  return (
+    <div className="flex flex-col items-center justify-center p-20 gap-4 opacity-70 text-white">
+      <Loader size={32} />
+      <span className="text-sm font-semibold">{label}</span>
+    </div>
+  );
+}
+
+PreviewLoader.propTypes = {
+  label: PropTypes.string.isRequired,
+};
 
 function FilePreviewContent({
   file,
@@ -52,37 +67,33 @@ function FilePreviewContent({
 
   if (type === FileCategories.VIDEO) {
     if (isPlaybackInfoLoading || !playbackInfo) {
-      return (
-        <div className="flex flex-col items-center justify-center p-20 gap-4 opacity-70 text-white">
-          <Loader size={32} />
-          <span className="text-sm font-semibold">Preparing video...</span>
-        </div>
-      );
+      return <PreviewLoader label="Preparing video..." />;
     }
-    return <VideoPlayer playbackInfo={playbackInfo} onError={onError} />;
+    return (
+      <Suspense fallback={<PreviewLoader label="Preparing video..." />}>
+        <VideoPlayer playbackInfo={playbackInfo} onError={onError} />
+      </Suspense>
+    );
   }
 
   if (type === FileCategories.AUDIO) {
     if (isPlaybackInfoLoading || !playbackInfo) {
-      return (
-        <div className="flex flex-col items-center justify-center p-20 gap-4 opacity-70 text-white">
-          <Loader size={32} />
-          <span className="text-sm font-semibold">Preparing audio...</span>
-        </div>
-      );
+      return <PreviewLoader label="Preparing audio..." />;
     }
     return (
-      <AudioPlayer playbackInfo={playbackInfo} audioMetadata={file?.audio_metadata} fileId={fileId} onError={onError} />
+      <Suspense fallback={<PreviewLoader label="Preparing audio..." />}>
+        <AudioPlayer
+          playbackInfo={playbackInfo}
+          audioMetadata={file?.audio_metadata}
+          fileId={fileId}
+          onError={onError}
+        />
+      </Suspense>
     );
   }
 
   if (previewLoading) {
-    return (
-      <div className="flex flex-col items-center justify-center p-20 gap-4 opacity-70 text-white">
-        <Loader size={32} />
-        <span className="text-sm font-semibold">Loading preview...</span>
-      </div>
-    );
+    return <PreviewLoader label="Loading preview..." />;
   }
 
   if (type === "image" || file?.mime_type?.startsWith("image/")) {

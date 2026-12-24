@@ -1,13 +1,14 @@
 // React core & third-party libraries
-import React, { useEffect } from "react";
+import React, { Suspense, useEffect } from "react";
 import { useDispatch } from "react-redux";
-import { Outlet } from "react-router-dom";
+import { Outlet, useLocation } from "react-router-dom";
 
 // Services (RTK Query hooks)
 import baseApi from "@services/api/api";
 import { useSubscribeToSocketEventsQuery } from "@services/api/socketApi";
 
 // Components
+import PageLoader from "@components/common/PageLoader";
 import MainLayout from "./MainLayout";
 
 /**
@@ -17,6 +18,7 @@ import MainLayout from "./MainLayout";
 function AppLayout() {
   // Custom & shared hooks
   const dispatch = useDispatch();
+  const { pathname } = useLocation();
 
   // RTK Query hooks
   // Activate the RTK Query socket subscription.
@@ -35,7 +37,10 @@ function AppLayout() {
   // Render
   return (
     <MainLayout>
-      <Outlet />
+      {/* The key shows the loader for each new page; without it the old page stays until the new one is ready */}
+      <Suspense key={pathname} fallback={<PageLoader />}>
+        <Outlet />
+      </Suspense>
     </MainLayout>
   );
 }
