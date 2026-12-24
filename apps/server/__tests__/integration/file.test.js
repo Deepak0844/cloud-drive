@@ -1,6 +1,6 @@
 import fs from "fs";
 import { jest } from "@jest/globals";
-import request from "supertest";
+import request from "#test-helpers/request.helper.js";
 
 // App
 import app from "#app";

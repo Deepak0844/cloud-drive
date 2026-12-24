@@ -85,7 +85,7 @@ export async function calculateFolderPath(parentId) {
 
   const parentFolder = await Folder.findById(parentId);
   if (!parentFolder) {
-    throw new Error("Parent folder not found");
+    throw new AppError(ErrorMessages.FOLDER_NOT_FOUND, HttpStatus.NOT_FOUND);
   }
 
   // Build path: if parent is root ("/"), just add name, otherwise append to existing path

@@ -28,12 +28,14 @@ export async function dropReplacedIndexes() {
   }
 }
 
+/** Connects to MongoDB. Mongoose does not repeat a failed first attempt, so the caller has to handle it. */
 export default async function connectToDatabase() {
   try {
     await mongoose.connect(EnvConfig.MONGODB_URI, { dbName: "cloud-drive" });
     logger.info("✅ Connected to MongoDB");
-    await dropReplacedIndexes();
-  } catch (err) {
-    logger.error("❌ MongoDB connection error:", err);
+  } catch (ex) {
+    logger.error("❌ MongoDB connection error:", ex);
+    throw ex;
   }
+  await dropReplacedIndexes().catch((ex) => logger.error("Could not drop replaced indexes:", ex));
 }

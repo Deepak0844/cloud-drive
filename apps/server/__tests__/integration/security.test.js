@@ -1,4 +1,4 @@
-import request from "supertest";
+import request from "#test-helpers/request.helper.js";
 
 import app from "#app";
 import User from "#models/User.js";
@@ -25,9 +25,7 @@ async function loginAndGetCookies(email) {
  */
 async function fetchCsrfToken() {
   const res = await request(app).get(CSRF_TOKEN_URL).expect(200);
-  const csrfCookieHeader = (res.headers["set-cookie"] || []).find((c) =>
-    c.startsWith("csrf_token=")
-  );
+  const csrfCookieHeader = (res.headers["set-cookie"] || []).find((c) => c.startsWith("csrf_token="));
   const csrfToken = res.body.data?.csrfToken;
   return { csrfCookieHeader, csrfToken };
 }
@@ -64,10 +62,7 @@ describe("Security hardening", () => {
         .send({ name: "Security Test", email: "sec@example.com", password: TEST_PASSWORD })
         .expect(201);
 
-      await request(app)
-        .post(LOGIN_URL)
-        .send({ email: "sec@example.com", password: TEST_PASSWORD })
-        .expect(200);
+      await request(app).post(LOGIN_URL).send({ email: "sec@example.com", password: TEST_PASSWORD }).expect(200);
     });
   });
 
@@ -78,11 +73,7 @@ describe("Security hardening", () => {
       const user = await createTestUser({ password: TEST_PASSWORD });
       const authCookies = await loginAndGetCookies(user.email);
 
-      await request(app)
-        .put(PROFILE_URL)
-        .set("Cookie", authCookies)
-        .send({ name: "Hacked" })
-        .expect(403);
+      await request(app).put(PROFILE_URL).set("Cookie", authCookies).send({ name: "Hacked" }).expect(403);
     });
 
     it("test_verifyCsrf_cookieMutationWithValidToken_succeeds", async () => {

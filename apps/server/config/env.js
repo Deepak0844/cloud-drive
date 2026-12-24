@@ -26,7 +26,12 @@ const envSchema = z.object({
     .string({
       required_error: "STORAGE_ENCRYPTION_KEY is required for file encryption",
     })
-    .length(64, "STORAGE_ENCRYPTION_KEY must be a 64-character hex string (32 bytes)"),
+    .regex(/^[0-9a-f]{64}$/i, "STORAGE_ENCRYPTION_KEY must be a 64-character hex string (32 bytes)"),
+  // Only while the key is being replaced: the old key, so files stay readable until all users have moved
+  STORAGE_ENCRYPTION_KEY_PREVIOUS: z
+    .string()
+    .regex(/^([0-9a-f]{64})?$/i, "STORAGE_ENCRYPTION_KEY_PREVIOUS must be a 64-character hex string (32 bytes)")
+    .optional(),
   SMTP_HOST: z.string().optional(),
   SMTP_PORT: z.string().optional(),
   SMTP_EMAIL: z.string().optional(),
@@ -51,7 +56,12 @@ const envSchema = z.object({
 });
 
 // Validate environment variables
-const parsed = envSchema.safeParse(process.env);
+const parsed = envSchema
+  .refine((env) => env.STORAGE_ENCRYPTION_KEY.toLowerCase() !== env.STORAGE_ENCRYPTION_KEY_PREVIOUS?.toLowerCase(), {
+    message: "STORAGE_ENCRYPTION_KEY_PREVIOUS must differ from STORAGE_ENCRYPTION_KEY",
+    path: ["STORAGE_ENCRYPTION_KEY_PREVIOUS"],
+  })
+  .safeParse(process.env);
 
 if (!parsed.success) {
   console.error("❌ Invalid environment variables:", parsed.error.format());

@@ -1,4 +1,4 @@
-import request from "supertest";
+import request from "#test-helpers/request.helper.js";
 
 // App
 import app from "#app";

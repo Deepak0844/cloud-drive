@@ -1,4 +1,4 @@
-import request from "supertest";
+import request from "#test-helpers/request.helper.js";
 import app from "#app";
 import File from "#models/File.js";
 import Folder from "#models/Folder.js";

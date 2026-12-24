@@ -150,6 +150,12 @@ function init(server) {
   return io;
 }
 
+/** Disconnects all clients and closes the HTTP server. Resolves when its running requests are done. */
+async function close() {
+  stopHardwareStatsInterval();
+  await io?.close();
+}
+
 /**
  * Send event to a specific room or user
  * @param {string} room - Room or user ID room name
@@ -186,6 +192,7 @@ function emitToAdmins(event, data) {
 // Exports
 const SocketService = {
   init,
+  close,
   emitToRoom,
   emitToUser,
   emitToAdmins,

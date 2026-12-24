@@ -35,6 +35,8 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - if: matrix.part == 1
+        run: npm run lint -w apps/server
       - run: npm test -w apps/server -- --runInBand --shard=${{ matrix.part }}/3
 
   web:
@@ -48,6 +50,7 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - run: npm run lint -w apps/web
       - run: npm test -w apps/web
       - run: npm run build -w apps/web
 

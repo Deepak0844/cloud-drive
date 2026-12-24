@@ -52,7 +52,7 @@ function StorageDashboardCard({
         </div>
 
         {usageLoading ? (
-          <Skeleton active paragraph={{ rows: 4 }} />
+          <Skeleton className="h-24" />
         ) : (
           <div className="relative z-10">
             <div className="flex items-end justify-between mb-3">
@@ -64,9 +64,7 @@ function StorageDashboardCard({
                 <span className="text-[10px] font-bold text-label-tertiary uppercase tracking-widest">Used Space</span>
               </div>
               <div className="text-right">
-                <span className="text-sm font-extrabold text-primary block">
-                  {formatBytes(usage?.used_bytes)}
-                </span>
+                <span className="text-sm font-extrabold text-primary block">{formatBytes(usage?.used_bytes)}</span>
                 <span className="text-[10px] font-bold text-label-tertiary opacity-80">
                   of {formatBytes(usage?.quota_bytes)}
                 </span>
@@ -80,7 +78,7 @@ function StorageDashboardCard({
 
             <div className="mt-8 space-y-4">
               {breakdownLoading ? (
-                <Skeleton active paragraph={{ rows: 4 }} />
+                <Skeleton className="h-24" />
               ) : (
                 sortedBreakdown.map((item) => {
                   const config = CATEGORY_CONFIG[item.category] || CATEGORY_CONFIG.other;

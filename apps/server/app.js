@@ -19,10 +19,13 @@ import { HttpStatus } from "@shared-constants/constants";
 
 // Utils
 import CronUtils from "#utils/cronUtils.js";
+import { toClientError } from "#utils/errorUtils.js";
+import HealthUtils from "#utils/healthUtils.js";
 import logger from "#utils/logger.js";
 import ResponseUtils from "#utils/responseUtils.js";
 
 // Middlewares
+import asyncHandler from "#middlewares/asyncHandler.js";
 import sanitizeMongo from "#middlewares/sanitizeMongo.js";
 import { issueCsrfToken, verifyCsrf } from "#middlewares/csrf.js";
 
@@ -48,12 +51,9 @@ app.set("trust proxy", Env.TRUST_PROXY_HOPS);
 // Base URL for API routes
 const baseUrl = "/api/v1";
 
-// MongoDB error code for a unique index violation
-const MONGO_DUPLICATE_KEY = 11000;
-
 // Connect to MongoDB (skip during testing as tests handle their own connection)
 if (Env.NODE_ENV !== "test") {
-  connectToDatabase();
+  connectToDatabase().catch(() => process.exit(1)); // Docker starts the server again
 }
 
 // Security Middlewares
@@ -84,7 +84,7 @@ app.use(
       if (!origin || allowedOrigins.includes(origin)) {
         callback(null, true);
       } else {
-        callback(new Error(`CORS: Origin '${origin}' not allowed`));
+        callback(createError(HttpStatus.FORBIDDEN, `CORS: Origin '${origin}' not allowed`));
       }
     },
     credentials: true,
@@ -178,9 +178,16 @@ app.get("/", (req, res) => {
 });
 
 // Health check endpoint
-app.get(`${baseUrl}/health`, (req, res) => {
-  res.status(HttpStatus.OK).json({ status: "ok", message: "Server is healthy" });
-});
+app.get(
+  `${baseUrl}/health`,
+  asyncHandler(async (req, res) => {
+    const problems = await HealthUtils.findProblems();
+    if (problems.length > 0) {
+      return res.status(HttpStatus.SERVICE_UNAVAILABLE).json({ status: "error", problems });
+    }
+    return res.status(HttpStatus.OK).json({ status: "ok", message: "Server is healthy" });
+  })
+);
 
 // catch 404 and forward to error handler
 app.use((_req, _res, next) => {
@@ -189,19 +196,15 @@ app.use((_req, _res, next) => {
 
 // error handler
 app.use((err, req, res, _next) => {
-  const isDuplicate = err.code === MONGO_DUPLICATE_KEY;
-  const statusCode = isDuplicate
-    ? HttpStatus.CONFLICT
-    : err.status || err.statusCode || HttpStatus.INTERNAL_SERVER_ERROR;
-  const message = isDuplicate ? ErrorMessages.NAME_ALREADY_EXISTS : err.message || ErrorMessages.SERVER_ERROR;
-
-  // Log error
-  logger.error(`${statusCode} - ${message} - ${req.originalUrl} - ${req.method} - ${req.ip}`);
-  if (err.stack && Env.NODE_ENV !== "production") {
-    logger.error(err.stack);
+  const { status, message, errors } = toClientError(err);
+  const summary = `${status} - ${message} - ${req.originalUrl} - ${req.method} - ${req.ip}`;
+  if (status >= HttpStatus.INTERNAL_SERVER_ERROR) {
+    logger.error(summary, err);
+  } else {
+    logger.warn(summary);
   }
 
-  ResponseUtils.error(res, message, statusCode, err.errors || []);
+  ResponseUtils.error(res, message, status, errors);
 });
 
 export default app;

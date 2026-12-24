@@ -1,6 +1,6 @@
 import { Roles } from "@shared-constants/constants";
 import { jest } from "@jest/globals";
-import request from "supertest";
+import request from "#test-helpers/request.helper.js";
 import app from "#app";
 import File from "#models/File.js";
 import { setupTests, teardownTests, resetTests } from "#test-helpers/db.helper.js";

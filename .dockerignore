@@ -1,5 +1,5 @@
 # ── Dependencies ───────────────────────────────────────────────────────────────
-node_modules/
+**/node_modules/
 .turbo/
 .git/
 
@@ -16,7 +16,7 @@ apps/server/.turbo/
 
 # ── Test artifacts ─────────────────────────────────────────────────────────────
 test-storage/
-__tests__/
+**/__tests__/
 *.test.js
 jest.config.js
 coverage/

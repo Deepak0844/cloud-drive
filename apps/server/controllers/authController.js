@@ -77,6 +77,6 @@ export const getMe = asyncHandler(async (req, res) => {
  */
 export const updateProfile = asyncHandler(async (req, res) => {
   const update = AuthService.buildProfileUpdate(req.body);
-  const user = await AuthService.updateProfile(req.user.id, update);
+  const user = await AuthService.updateProfile(req.user, update, req.body.currentPassword);
   return ResponseUtils.success(res, user, HttpStatus.OK, SuccessMessages.PROFILE_UPDATED);
 });
