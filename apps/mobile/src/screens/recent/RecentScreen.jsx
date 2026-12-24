@@ -2,7 +2,10 @@ import React from "react";
 import { SectionList, View } from "react-native";
 
 // Rtk
-import { useGetRecentFilesQuery } from "@api/fileApi";
+import { useGetRecentFilesInfiniteQuery } from "@api/fileApi";
+
+// Hooks
+import { usePagedList } from "@hooks/usePagedList";
 
 // Constants
 import { AppScreens } from "@constants/appScreens";
@@ -43,8 +46,10 @@ function groupByTime(items) {
 }
 
 export default function RecentScreen({ navigation = {} }) {
-  const { data, isLoading, isFetching, refetch } = useGetRecentFilesQuery();
-  const sections = groupByTime(data?.items ?? []);
+  const recentQuery = useGetRecentFilesInfiniteQuery();
+  const { isLoading, refetch } = recentQuery;
+  const { items, isRefreshing, loadMore } = usePagedList(recentQuery);
+  const sections = groupByTime(items);
 
   return (
     <ScreenLayout>
@@ -65,8 +70,10 @@ export default function RecentScreen({ navigation = {} }) {
           )}
           renderSectionHeader={({ section }) => <SectionHeader title={section.title} />}
           ItemSeparatorComponent={() => <View className="h-2" />}
-          refreshing={isFetching && !isLoading}
+          refreshing={isRefreshing}
           onRefresh={refetch}
+          onEndReached={loadMore}
+          onEndReachedThreshold={0.5}
           contentContainerClassName="pb-4"
           stickySectionHeadersEnabled={false}
           ListEmptyComponent={isLoading ? null : <EmptyState message="No recent files" />}

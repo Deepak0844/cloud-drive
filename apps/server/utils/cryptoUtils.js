@@ -1,5 +1,6 @@
 import crypto from "crypto";
 import fs from "fs";
+import { pipeline } from "stream/promises";
 import Env from "#config/env.js";
 import logger from "#utils/logger.js";
 
@@ -8,17 +9,42 @@ const ALGORITHM = "aes-256-ctr";
 const WRAP_ALGORITHM = "aes-256-gcm"; // Authenticated encryption for the KEK->DEK mapping
 const IV_LENGTH = 16;
 const KEY_LENGTH = 32;
+const COPY_BUFFER_BYTES = 1024 * 1024; // fewer, larger reads suit network storage
 
 /**
- * Parses the Master Key (KEK) from environment variables safely.
- * Must be 32 bytes (64 hex chars).
+ * Returns the server's Master Keys (KEK): the current one, then the previous one while a rotation is under way.
+ *
+ * @returns {Buffer[]}
  */
-function getMasterKey() {
-  const key = Env.STORAGE_ENCRYPTION_KEY;
-  if (!key || key.length !== 64) {
-    throw new Error("Invalid STORAGE_ENCRYPTION_KEY. Must be 32 bytes (64 hex characters).");
+function getMasterKeys() {
+  return [Env.STORAGE_ENCRYPTION_KEY, Env.STORAGE_ENCRYPTION_KEY_PREVIOUS]
+    .filter(Boolean)
+    .map((key) => Buffer.from(key, "hex"));
+}
+
+/** Encrypts a user key with the current Master Key. Format: iv:authTag:encryptedKey */
+function wrapUserKey(plaintextKey) {
+  const iv = crypto.randomBytes(IV_LENGTH);
+  const cipher = crypto.createCipheriv(WRAP_ALGORITHM, getMasterKeys()[0], iv);
+  const encrypted = Buffer.concat([cipher.update(plaintextKey), cipher.final()]);
+  return [iv, cipher.getAuthTag(), encrypted].map((part) => part.toString("hex")).join(":");
+}
+
+/** Decrypts a user key with one Master Key. Returns null if it was wrapped with a different one. */
+function tryUnwrap(wrappedKey, masterKey) {
+  const parts = wrappedKey.split(":");
+  if (parts.length !== 3) {
+    throw new Error("Invalid wrapped key format");
   }
-  return Buffer.from(key, "hex");
+
+  const [iv, authTag, encryptedKey] = parts.map((part) => Buffer.from(part, "hex"));
+  const decipher = crypto.createDecipheriv(WRAP_ALGORITHM, masterKey, iv);
+  decipher.setAuthTag(authTag);
+  try {
+    return Buffer.concat([decipher.update(encryptedKey), decipher.final()]);
+  } catch {
+    return null; // the authentication tag does not match
+  }
 }
 
 /**
@@ -29,22 +55,7 @@ function getMasterKey() {
  */
 function generateAndWrapUserKey() {
   const plaintextKey = crypto.randomBytes(KEY_LENGTH);
-  const iv = crypto.randomBytes(IV_LENGTH);
-
-  const cipher = crypto.createCipheriv(WRAP_ALGORITHM, getMasterKey(), iv);
-
-  let encrypted = cipher.update(plaintextKey, null, "hex");
-  encrypted += cipher.final("hex");
-
-  const authTag = cipher.getAuthTag().toString("hex");
-
-  // Format: iv:authTag:encryptedKey
-  const wrappedKey = `${iv.toString("hex")}:${authTag}:${encrypted}`;
-
-  return {
-    plaintextKey,
-    wrappedKey,
-  };
+  return { plaintextKey, wrappedKey: wrapUserKey(plaintextKey) };
 }
 
 /**
@@ -58,48 +69,25 @@ function unwrapUserKey(wrappedKey) {
     throw new Error("No wrapped key provided");
   }
 
-  const parts = wrappedKey.split(":");
-  if (parts.length !== 3) {
-    throw new Error("Invalid wrapped key format");
+  for (const masterKey of getMasterKeys()) {
+    const plaintextKey = tryUnwrap(wrappedKey, masterKey);
+    if (plaintextKey) {
+      return plaintextKey;
+    }
   }
-
-  const [ivHex, authTagHex, encryptedHex] = parts;
-  const iv = Buffer.from(ivHex, "hex");
-  const authTag = Buffer.from(authTagHex, "hex");
-  const encryptedKey = Buffer.from(encryptedHex, "hex");
-
-  const decipher = crypto.createDecipheriv(WRAP_ALGORITHM, getMasterKey(), iv);
-  decipher.setAuthTag(authTag);
-
-  let plaintextKey;
-  try {
-    plaintextKey = decipher.update(encryptedKey);
-    plaintextKey = Buffer.concat([plaintextKey, decipher.final()]);
-  } catch (_err) {
-    logger.error("[CryptoUtils] Failed to unwrap user key (Master Key might have changed or data corrupted)");
-    throw new Error("Decryption failed");
-  }
-
-  return plaintextKey;
+  logger.error("[CryptoUtils] Failed to unwrap user key (Master Key might have changed or data corrupted)");
+  throw new Error("Decryption failed");
 }
 
 /**
- * Re-wrap a user's DEK from the current KEK to a new KEK.
- * Used during master-key rotation — call unwrapUserKey (current KEK via Env),
- * then re-encrypt the plaintext DEK with the provided newKek buffer.
+ * Moves a user's DEK from the previous Master Key to the current one.
  *
  * @param {string} wrappedKey - Existing wrapped key string from the User record
- * @param {Buffer} newKek - The new 32-byte master key to wrap under
- * @returns {string} New wrapped key string in "iv:authTag:encryptedKey" format
+ * @returns {string|null} The new wrapped key string, or null if it already uses the current Master Key
  */
-function rewrapUserKey(wrappedKey, newKek) {
-  const plaintextKey = unwrapUserKey(wrappedKey);
-  const iv = crypto.randomBytes(IV_LENGTH);
-  const cipher = crypto.createCipheriv(WRAP_ALGORITHM, newKek, iv);
-  let encrypted = cipher.update(plaintextKey, null, "hex");
-  encrypted += cipher.final("hex");
-  const authTag = cipher.getAuthTag().toString("hex");
-  return `${iv.toString("hex")}:${authTag}:${encrypted}`;
+function rewrapUserKey(wrappedKey) {
+  const isCurrent = tryUnwrap(wrappedKey, getMasterKeys()[0]) !== null;
+  return isCurrent ? null : wrapUserKey(unwrapUserKey(wrappedKey));
 }
 
 /**
@@ -188,6 +176,38 @@ function getDecipherForRange(userKey, iv, startOffset) {
 }
 
 /**
+ * Encrypts a file and computes the HMAC-SHA256 of the ciphertext in the same pass, so the stored file
+ * does not have to be read back. A partly written destination is removed on failure.
+ *
+ * @param {Buffer} userKey - Unwrapped plaintext DEK (32 bytes)
+ * @param {Buffer} iv - The 16-byte IV for the file
+ * @param {string} sourcePath
+ * @param {string} destPath
+ * @returns {Promise<string>} Hex-encoded HMAC digest
+ */
+async function encryptFile(userKey, iv, sourcePath, destPath) {
+  const hmac = crypto.createHmac("sha256", userKey);
+  async function* updateHmac(chunks) {
+    for await (const chunk of chunks) {
+      hmac.update(chunk);
+      yield chunk;
+    }
+  }
+  try {
+    await pipeline(
+      fs.createReadStream(sourcePath, { highWaterMark: COPY_BUFFER_BYTES }),
+      getCipherStream(userKey, iv),
+      updateHmac,
+      fs.createWriteStream(destPath)
+    );
+  } catch (ex) {
+    await fs.promises.rm(destPath, { force: true });
+    throw ex;
+  }
+  return hmac.digest("hex");
+}
+
+/**
  * Computes HMAC-SHA256 over the ciphertext bytes of a stored file.
  * Keyed with the user's plaintext DEK so integrity is user-scoped.
  *
@@ -232,6 +252,7 @@ const CryptoUtils = {
   getCipherStream,
   getDecipherStream,
   getDecipherForRange,
+  encryptFile,
   computeFileHmac,
   verifyFileHmac,
 };

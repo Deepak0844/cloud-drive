@@ -1,10 +1,12 @@
 // Native modules
 import fs from "fs";
 import path from "path";
+import { pipeline } from "stream/promises";
 
 // Services
 import FileService from "#services/fileService.js";
 import SocketService from "#services/socketService.js";
+import ThumbnailService from "#services/thumbnailService.js";
 
 // Constants
 import {
@@ -15,6 +17,7 @@ import {
   SocketActions,
   CacheDurations,
   HlsConfig,
+  MediaProcessing,
 } from "#constants/generalConstants.js";
 import { HttpStatus, ItemTypes, FileCategories } from "@shared-constants/constants";
 
@@ -26,6 +29,8 @@ import ResponseUtils from "#utils/responseUtils.js";
 import MediaUtils from "#utils/mediaUtils.js";
 import StreamingUtils from "#utils/streamingUtils.js";
 import CryptoUtils from "#utils/cryptoUtils.js";
+import HeicUtils from "#utils/heicUtils.js";
+import IntegrityUtils from "#utils/integrityUtils.js";
 import HlsCacheUtils from "#utils/hlsCacheUtils.js";
 import HlsSessionUtils from "#utils/hlsSessionUtils.js";
 import { decryptToTemp } from "#utils/mediaCore.js";
@@ -53,12 +58,13 @@ export const uploadFile = asyncHandler(async (req, res) => {
     fileId: file._id,
     folderId: req.body.folderId,
   });
+  ThumbnailService.prepareThumbnail(req.user.id, file.id); // in the background
 
   return ResponseUtils.success(res, file, HttpStatus.CREATED);
 });
 
 export const downloadFile = asyncHandler(async (req, res) => {
-  const { file, plaintextKey, iv } = await FileService.getFileWithKey(req.user.id, req.params.id);
+  const { file, plaintextKey, iv } = await FileService.getFileWithKey(req.user.id, req.params.id, { skipLarge: true });
 
   if (!fs.existsSync(file.storage_path)) {
     return ResponseUtils.error(res, ErrorMessages.PHYSICAL_FILE_NOT_FOUND, HttpStatus.NOT_FOUND);
@@ -67,33 +73,32 @@ export const downloadFile = asyncHandler(async (req, res) => {
   file.last_opened_at = new Date();
   await file.save();
 
+  const source = await fs.promises.open(file.storage_path); // before the headers, so a failure is reported
   const decipherStream = CryptoUtils.getDecipherStream(plaintextKey, iv);
   const encodedName = encodeURIComponent(file.original_name || file.name);
   res.setHeader("Content-Type", file.mime_type || "application/octet-stream");
   res.setHeader("Content-Disposition", `attachment; filename*=UTF-8''${encodedName}`);
   res.setHeader("Content-Length", file.size_bytes);
 
-  const readStream = fs.createReadStream(file.storage_path);
-  readStream.on("error", (err) => {
-    logger.error(`[Download] Read stream error for ${file._id}: ${err.message}`);
-    if (!res.headersSent) {
-      res.status(500).end();
-    }
-  });
-  decipherStream.on("error", (err) => {
-    logger.error(`[Download] Decipher error for ${file._id}: ${err.message}`);
-    if (!res.headersSent) {
-      res.status(500).end();
-    }
-  });
-
-  readStream.pipe(decipherStream).pipe(res);
+  try {
+    await pipeline(
+      source.createReadStream(),
+      IntegrityUtils.createCheckStream(file, plaintextKey),
+      decipherStream,
+      res
+    );
+  } catch (ex) {
+    // Also reached when the user cancels. The headers are sent, so the broken connection is the signal.
+    logger.warn(`[Download] Stopped before the end for ${file._id}: ${ex.message}`);
+  }
 });
 
 export const getFilePreview = asyncHandler(async (req, res) => {
-  const { file, plaintextKey, iv } = await FileService.getFileWithKey(req.user.id, req.params.id);
-
   const isThumbnail = req.query.thumbnail === "true";
+  const { file, plaintextKey, iv } = await FileService.getFileWithKey(req.user.id, req.params.id, {
+    check: !isThumbnail,
+  });
+
   if (!isThumbnail) {
     file.last_opened_at = new Date();
     await file.save();
@@ -103,7 +108,7 @@ export const getFilePreview = asyncHandler(async (req, res) => {
 
   // ── Thumbnail request ────────────────────────────────────────────────────────
   if (isThumbnail) {
-    const thumb = await FileService.getOrGenerateThumbnail(file, plaintextKey, iv);
+    const thumb = await ThumbnailService.getThumbnail(file, plaintextKey, iv);
     if (!thumb) {
       return res.status(HttpStatus.ACCEPTED).send("");
     }
@@ -139,6 +144,14 @@ export const getFilePreview = asyncHandler(async (req, res) => {
     return StreamingUtils.serveWithRange(res, file.storage_path, file.mime_type, req.headers.range, plaintextKey, iv);
   }
 
+  // ── PDF preview ───────────────────────────────────────────────────────────
+  if (file.mime_type === "application/pdf") {
+    if (!fs.existsSync(file.storage_path)) {
+      return ResponseUtils.error(res, ErrorMessages.PHYSICAL_FILE_NOT_FOUND, HttpStatus.NOT_FOUND);
+    }
+    return StreamingUtils.serveWithRange(res, file.storage_path, file.mime_type, req.headers.range, plaintextKey, iv);
+  }
+
   // ── Image preview ─────────────────────────────────────────────────────────
   if (file.mime_type?.startsWith("image/")) {
     if (!fs.existsSync(file.storage_path)) {
@@ -150,14 +163,14 @@ export const getFilePreview = asyncHandler(async (req, res) => {
 
     if (isHeic) {
       try {
-        const encryptedBuffer = await fs.promises.readFile(file.storage_path);
-        const decipher = CryptoUtils.getDecipherStream(plaintextKey, iv);
-        const decryptedBuffer = Buffer.concat([decipher.update(encryptedBuffer), decipher.final()]);
-        const heicConvert = (await import("heic-convert")).default;
-        const outputBuffer = await heicConvert({ buffer: decryptedBuffer, format: "JPEG", quality: 0.8 });
+        const image = await HeicUtils.openHeic(fileId, async () => {
+          const decipher = CryptoUtils.getDecipherStream(plaintextKey, iv);
+          return Buffer.concat([decipher.update(await fs.promises.readFile(file.storage_path)), decipher.final()]);
+        });
+        const outputBuffer = await image.jpeg({ quality: MediaProcessing.HEIC_PREVIEW_QUALITY }).toBuffer();
         res.set("Content-Type", "image/jpeg");
         res.set("Cache-Control", `private, max-age=${CacheDurations.ONE_HOUR}`);
-        return res.send(Buffer.from(outputBuffer));
+        return res.send(outputBuffer);
       } catch (err) {
         logger.error(`[Preview] HEIC conversion failed for ${fileId}: ${err.message}`);
       }
@@ -347,10 +360,10 @@ export const getHlsPlaylist = asyncHandler(async (req, res) => {
   const { duration } = mediaInfo;
   if (!duration || duration <= 0) {
     // No known duration => cannot build a fixed segment grid (rare: corrupt or streaming-only
-    // container). 503 + Retry-After; there is no HttpStatus.SERVICE_UNAVAILABLE constant.
+    // container). 503 + Retry-After.
     logger.warn(`[HLS Playlist] Unknown duration for ${fileId} — cannot build HLS grid`);
     res.set("Retry-After", "2");
-    return ResponseUtils.error(res, ErrorMessages.MEDIA_METADATA_FAILED, 503);
+    return ResponseUtils.error(res, ErrorMessages.MEDIA_METADATA_FAILED, HttpStatus.SERVICE_UNAVAILABLE);
   }
 
   const segDur = HlsConfig.SEGMENT_DURATION;

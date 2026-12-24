@@ -1,12 +1,10 @@
-// Native modules
-import crypto from "crypto";
-
 // Models
 import User from "#models/User.js";
 
 // Services
 import EmailService from "#services/emailService.js";
 import NotificationService from "#services/notificationService.js";
+import RefreshSessionService from "#services/refreshSessionService.js";
 
 // Config
 import config from "#config/env.js";
@@ -91,21 +89,61 @@ async function getMe(userId, role) {
   return adminView;
 }
 
-async function updateProfile(userId, fields) {
-  return User.findByIdAndUpdate(userId, { $set: fields }, { new: true, runValidators: true });
-}
-
-async function updatePassword(userId, currentPassword, newPassword, user) {
-  const userWithPassword = user || (await User.findById(userId).select("+password"));
-
+async function assertCurrentPassword(userWithPassword, currentPassword = "") {
   if (!(await userWithPassword.matchPassword(currentPassword))) {
     throw new AppError(ErrorMessages.INCORRECT_PASSWORD, HttpStatus.BAD_REQUEST, [
       { field: "currentPassword", message: ErrorMessages.INCORRECT_PASSWORD },
     ]);
   }
+}
+
+/** Tells the owner that the password or address was changed. Not optional: a thief could switch it off first. */
+function sendAccountChangeEmail(user, title, message) {
+  EmailService.sendTemplateEmail({
+    email: user.email,
+    subject: title,
+    templateName: "security-alert",
+    plainTextMessage: message,
+    data: {
+      userName: user.name,
+      alertTitle: title,
+      alertMessage: message,
+      alertType: "security",
+      actionUrl: null,
+      actionLabel: null,
+      session: null,
+    },
+  }).catch((ex) => logger.error("[Account Email] Failed:", ex));
+}
+
+/**
+ * Changes the profile. A new email address needs the current password: whoever controls the address can
+ * reset the password. The old address is told about the change, and a reset link sent to it stops working.
+ */
+async function updateProfile(user, fields, currentPassword) {
+  const isNewEmail = fields.email !== undefined && fields.email.toLowerCase() !== user.email;
+  if (isNewEmail) {
+    await assertCurrentPassword(await User.findById(user._id).select("+password"), currentPassword);
+  }
+
+  const changes = isNewEmail
+    ? { $set: fields, $unset: { resetPasswordToken: "", resetPasswordExpire: "" } }
+    : { $set: fields };
+  const updated = await User.findByIdAndUpdate(user._id, changes, { new: true, runValidators: true });
+  if (isNewEmail) {
+    sendAccountChangeEmail(user, NotificationMessages.EMAIL_CHANGED_TITLE, NotificationMessages.EMAIL_CHANGED_BODY);
+  }
+  return updated;
+}
+
+async function updatePassword(userId, currentPassword, newPassword, user) {
+  const userWithPassword = user || (await User.findById(userId).select("+password"));
+
+  await assertCurrentPassword(userWithPassword, currentPassword);
 
   userWithPassword.password = newPassword;
   await userWithPassword.save();
+  await RefreshSessionService.revokeAllForUser(userWithPassword._id);
 
   NotificationService.createNotification(
     userWithPassword._id,
@@ -114,23 +152,11 @@ async function updatePassword(userId, currentPassword, newPassword, user) {
     "Your account password was just changed. If this wasn't you, please contact support immediately."
   ).catch(() => {});
 
-  EmailService.sendTemplateEmail({
-    email: userWithPassword.email,
-    subject: "Your Cloud Drive password was changed",
-    templateName: "security-alert",
-    plainTextMessage:
-      "Your account password was just changed successfully. If you did not make this change, please contact support to secure your account.",
-    data: {
-      userName: userWithPassword.name,
-      alertTitle: "Your Cloud Drive password was changed",
-      alertMessage:
-        "Your account password was just changed successfully. If you did not make this change, please contact support to secure your account.",
-      alertType: "security",
-      actionUrl: null,
-      actionLabel: null,
-      session: null,
-    },
-  }).catch(() => {});
+  sendAccountChangeEmail(
+    userWithPassword,
+    "Your Cloud Drive password was changed",
+    "Your account password was just changed successfully. If you did not make this change, please contact support to secure your account."
+  );
 
   return userWithPassword;
 }
@@ -184,6 +210,7 @@ async function resetPassword(token, password) {
   user.resetPasswordToken = undefined;
   user.resetPasswordExpire = undefined;
   await user.save();
+  await RefreshSessionService.revokeAllForUser(user._id);
 
   return user;
 }
@@ -193,11 +220,8 @@ async function refreshAccessToken(plainToken) {
     throw new AppError(ErrorMessages.INVALID_TOKEN, HttpStatus.UNAUTHORIZED);
   }
 
-  const hash = crypto.createHash("sha256").update(plainToken).digest("hex");
-  const user = await User.findOne({
-    refreshToken: hash,
-    refreshTokenExpire: { $gt: Date.now() },
-  }).select("+refreshToken +refreshTokenExpire");
+  const session = await RefreshSessionService.rotateSession(plainToken);
+  const user = session && (await User.findById(session.userId));
 
   if (!user) {
     throw new AppError(ErrorMessages.INVALID_TOKEN, HttpStatus.UNAUTHORIZED);
@@ -207,12 +231,12 @@ async function refreshAccessToken(plainToken) {
     throw new AppError(ErrorMessages.ACCOUNT_DEACTIVATED, HttpStatus.FORBIDDEN);
   }
 
-  return user;
+  return { user, refreshToken: session.token };
 }
 
-async function clearRefreshTokenByHash(hash) {
+async function revokeRefreshToken(token) {
   try {
-    await User.findOneAndUpdate({ refreshToken: hash }, { $unset: { refreshToken: 1, refreshTokenExpire: 1 } });
+    await RefreshSessionService.revokeByToken(token);
   } catch (ex) {
     logger.error("[Auth] Failed to clear refresh token from DB:", ex);
   }
@@ -258,7 +282,7 @@ const AuthService = {
   forgotPassword,
   resetPassword,
   refreshAccessToken,
-  clearRefreshTokenByHash,
+  revokeRefreshToken,
   clearAuthCookie,
   buildProfileUpdate,
   sendSecurityEmail,

@@ -41,6 +41,7 @@ export async function closeTestDB() {
  */
 export async function setupTests() {
   await connectTestDB();
+  await fs.promises.mkdir(process.env.NAS_STORAGE_PATH, { recursive: true });
 }
 
 /**

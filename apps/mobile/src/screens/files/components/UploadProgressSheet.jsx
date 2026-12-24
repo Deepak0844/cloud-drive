@@ -14,6 +14,7 @@ import { useAppStateActive } from "@hooks/useAppStateActive";
 // Lib
 import backgroundTransfer from "@lib/backgroundTransfer";
 import nativeTransfer from "@lib/nativeTransfer";
+import { isPhotoTransfer } from "@lib/photoTransfers";
 
 function ProgressBar({ value = 0 }) {
   return (
@@ -107,7 +108,8 @@ export default function UploadProgressSheet() {
 
   const refreshNow = useCallback(async () => {
     const all = await transfersRepository.getByStatus(["active", "pending", "paused"]);
-    setRows(all.filter((r) => r.type === "upload"));
+    // Waiting photos are left out: a full backup can queue thousands. Settings shows their count.
+    setRows(all.filter((r) => r.type === "upload" && !(r.status === "pending" && isPhotoTransfer(r.id))));
   }, []);
 
   useEffect(() => {

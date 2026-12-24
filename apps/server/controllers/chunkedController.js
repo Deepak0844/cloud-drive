@@ -1,6 +1,7 @@
 // Services
 import ChunkedService from "#services/chunkedService.js";
 import SocketService from "#services/socketService.js";
+import ThumbnailService from "#services/thumbnailService.js";
 
 // Constants
 import { HttpStatus } from "@shared-constants/constants";
@@ -64,6 +65,8 @@ export const finalizeChunkedUpload = asyncHandler(async (req, res) => {
     quota_bytes: updatedUser.quota_bytes,
     used_bytes: updatedUser.used_bytes,
   });
+
+  ThumbnailService.prepareThumbnail(req.user.id, file.id); // in the background
 
   return ResponseUtils.success(res, file, HttpStatus.CREATED);
 });

@@ -4,9 +4,12 @@ import { useSelector } from "react-redux";
 import { CheckCircle2, Circle, ChevronRight } from "lucide-react-native";
 
 // Rtk
-import { useGetFolderContentsQuery, useMoveFolderMutation } from "@api/folderApi";
+import { useGetFolderContentsInfiniteQuery, useMoveFolderMutation } from "@api/folderApi";
 import { useDeleteFileMutation, useMoveFileMutation, useCopyFileMutation } from "@api/fileApi";
 import { useBulkMoveMutation, useBulkCopyMutation } from "@api/bulkApi";
+
+// Hooks
+import { usePagedList } from "@hooks/usePagedList";
 
 // Lib
 import haptics from "@lib/haptics";
@@ -32,7 +35,7 @@ import FolderListItem from "./FolderListItem";
 import FileActionSheet from "./FileActionSheet";
 import FolderActionSheet from "./FolderActionSheet";
 import FileToolbar from "./FileToolbar";
-import { sortItems } from "./fileSort";
+import { SORT_MODES, sortItems } from "./fileSort";
 import FileGridCell from "./FileGridCell";
 import FolderGridCell from "./FolderGridCell";
 import BulkActionsBar from "./BulkActionsBar";
@@ -40,6 +43,8 @@ import UploadFab from "./UploadFab";
 import UploadProgressSheet from "./UploadProgressSheet";
 import CreateFolderDialog from "./CreateFolderDialog";
 import FolderPickerSheet from "./FolderPickerSheet";
+
+const PAGE_SIZE = 50;
 
 function chunkIntoRows(items, size) {
   const rows = [];
@@ -109,12 +114,17 @@ function Breadcrumb({ path = [], onNavigateTo = () => {} }) {
 export default function FilesBrowserContent({ folderId = null, path = [], navigation = {} }) {
   const { colors } = useTheme();
   const isOnline = useSelector((s) => s.offline.isOnline);
-  const { data, isLoading, isFetching, refetch } = useGetFolderContentsQuery({ id: folderId ?? "root" });
-
   const [selectedFile, setSelectedFile] = useState(null);
   const [selectedFolder, setSelectedFolder] = useState(null);
   const [offlineItems, setOfflineItems] = useState([]);
   const [sortKey, setSortKey] = useState("date-desc");
+  const contentsQuery = useGetFolderContentsInfiniteQuery({
+    id: folderId ?? "root",
+    ps: PAGE_SIZE,
+    ...SORT_MODES.find((mode) => mode.key === sortKey).query,
+  });
+  const { isLoading, refetch } = contentsQuery;
+  const { items, isRefreshing, loadMore } = usePagedList(contentsQuery);
   const [view, setView] = useState("list");
   const [showCreateFolder, setShowCreateFolder] = useState(false);
   // Selection mode is explicit (toolbar "Select" toggle or long-press),
@@ -141,15 +151,9 @@ export default function FilesBrowserContent({ folderId = null, path = [], naviga
     }
   }, [isOnline, folderId]);
 
-  const displayItems = isOnline ? (data?.items ?? []) : offlineItems;
-  const folders = sortItems(
-    displayItems.filter((i) => i.type === "folder"),
-    sortKey
-  );
-  const files = sortItems(
-    displayItems.filter((i) => i.type !== "folder"),
-    sortKey
-  );
+  const displayItems = isOnline ? items : sortItems(offlineItems, sortKey);
+  const folders = displayItems.filter((i) => i.type === "folder");
+  const files = displayItems.filter((i) => i.type !== "folder");
 
   function toggleSelect(item) {
     haptics.selection();
@@ -337,8 +341,10 @@ export default function FilesBrowserContent({ folderId = null, path = [], naviga
           }}
           renderSectionHeader={({ section }) => <SectionHeader title={section.title} />}
           ItemSeparatorComponent={() => <View className="h-2" />}
-          refreshing={isOnline && isFetching && !isLoading}
+          refreshing={isOnline && isRefreshing}
           onRefresh={isOnline ? refetch : undefined}
+          onEndReached={isOnline ? loadMore : undefined}
+          onEndReachedThreshold={0.5}
           stickySectionHeadersEnabled={false}
           contentContainerClassName="pb-24"
           ListEmptyComponent={

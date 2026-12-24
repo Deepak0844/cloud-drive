@@ -16,6 +16,9 @@ import path from "path";
 import { path as installerFfmpegPath } from "@ffmpeg-installer/ffmpeg";
 import { path as installerFfprobePath } from "@ffprobe-installer/ffprobe";
 
+// Constants
+import { MediaProcessing } from "#constants/generalConstants.js";
+
 // Utils
 import logger from "#utils/logger.js";
 import CryptoUtils from "#utils/cryptoUtils.js";
@@ -67,7 +70,7 @@ export const RAW_IMAGE_FORMATS = new Set([
   ".3fr",
 ]);
 
-/** HEIC/HEIF formats — need heic-convert pre-processing */
+/** HEIC/HEIF formats — decoded in a worker thread (see heicUtils.js) */
 export const HEIC_FORMATS = new Set([".heic", ".heif"]);
 
 /** Video formats that browsers can play natively (no MP4 preview needed) */
@@ -143,7 +146,11 @@ export function probeVideo(filePath) {
     execFile(
       resolvedFfprobePath,
       ["-v", "quiet", "-print_format", "json", "-show_format", "-show_streams", filePath],
-      { maxBuffer: 10 * 1024 * 1024 },
+      {
+        maxBuffer: 10 * 1024 * 1024,
+        timeout: MediaProcessing.THUMBNAIL_TOOL_TIMEOUT_MS,
+        killSignal: "SIGKILL",
+      },
       (err, stdout, stderr) => {
         if (err) {
           reject(new Error(`ffprobe failed for ${filePath}: ${err.message}\n${stderr}`));

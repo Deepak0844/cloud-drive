@@ -1,0 +1,71 @@
+name: Test suites
+
+on:
+  pull_request:
+  push:
+    branches: [develop, master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A new push to a pull request replaces the run of the previous one
+concurrency:
+  group: test-suites-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  server:
+    name: Server tests (part ${{ matrix.part }} of 3)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
+    env:
+      # Made-up values: the tests start their own database and use no real secrets
+      MONGODB_URI: mongodb://127.0.0.1:1/unused
+      JWT_SECRET: ci-only-value-with-more-than-32-characters
+      STORAGE_ENCRYPTION_KEY: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - if: matrix.part == 1
+        run: npm run lint -w apps/server
+      - run: npm test -w apps/server -- --runInBand --shard=${{ matrix.part }}/3
+
+  web:
+    name: Web tests and build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run lint -w apps/web
+      - run: npm test -w apps/web
+      - run: npm run build -w apps/web
+
+  phone:
+    name: Phone app bundles
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      EXPO_PUBLIC_API_SERVICE_URL: https://drive.example.test
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx expo export --platform ios --platform android --output-dir "$RUNNER_TEMP/bundles"
+        working-directory: apps/mobile

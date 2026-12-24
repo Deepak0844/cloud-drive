@@ -22,7 +22,6 @@ import { usePhotoBackup } from "@hooks/usePhotoBackup";
 // Db
 import itemsRepository from "@db/repositories/itemsRepository";
 import transfersRepository from "@db/repositories/transfersRepository";
-import photoBackupsRepository from "@db/repositories/photoBackupsRepository";
 
 // Theme
 import { useTheme } from "@theme/useTheme";
@@ -157,7 +156,6 @@ export default function SettingsScreen({ navigation = {} }) {
         await removeOffline(f.id);
       }
       await transfersRepository.clearCompleted();
-      await photoBackupsRepository.clearAll();
       await loadStorageStats();
     } catch {
       dispatch(ErrorActions.setError({ errorInfo: { message: "Failed to clear offline files" } }));

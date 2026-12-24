@@ -102,19 +102,23 @@ function startFileDownload(file = {}, downloadUrlTemplate = "") {
  * This allows the browser to handle the response as a stream, saving it directly to disk.
  * @param {string} url - The download endpoint URL
  * @param {Object} data - The POST body data (e.g., { items: [...] })
+ * @param {string|null} csrfToken - Sent as a field, because a form cannot set request headers
  * @returns {void}
  */
-function triggerPostDownload(url, data = {}) {
+function triggerPostDownload(url, data = {}, csrfToken = null) {
   const form = document.createElement("form");
   form.method = "POST";
   form.action = url;
   form.style.display = "none";
 
-  const input = document.createElement("input");
-  input.type = "hidden";
-  input.name = "payload"; // The server should expect the JSON in this field or similar
-  input.value = JSON.stringify(data);
-  form.appendChild(input);
+  const fields = { payload: JSON.stringify(data), _csrf: csrfToken ?? "" };
+  Object.entries(fields).forEach(([name, value]) => {
+    const input = document.createElement("input");
+    input.type = "hidden";
+    input.name = name;
+    input.value = value;
+    form.appendChild(input);
+  });
 
   document.body.appendChild(form);
   form.submit();

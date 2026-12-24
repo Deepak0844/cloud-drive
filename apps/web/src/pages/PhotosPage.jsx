@@ -7,7 +7,7 @@ import dayjs from "dayjs";
 import { motion } from "framer-motion";
 
 // Services (RTK Query hooks)
-import { useGetFilesQuery } from "@services/api/fileApi";
+import { useGetFilesInfiniteQuery } from "@services/api/fileApi";
 
 // Hooks
 import { useInfinitePaging } from "@hooks/files/useInfinitePaging";
@@ -20,7 +20,7 @@ import PageUrls from "@constants/pageUrls";
 import { FileCategories } from "@shared-constants/constants";
 
 // Utils
-import { UrlUtils } from "@shared-utils/utils";
+import { PagingUtils, UrlUtils } from "@shared-utils/utils";
 
 // Components
 import { Button } from "@components/ui/button";
@@ -31,7 +31,7 @@ import { Skeleton } from "@components/ui/skeleton";
 
 function PhotosPage() {
   const [previewFile, setPreviewFile] = useState(null);
-  const { page, pageSize, setPage, updateParams } = useListPageParams({ defaultPageSize: 50 });
+  const { pageSize } = useListPageParams({ defaultPageSize: 50 });
   const { handleDownload } = useFileActions({ folders: [], clearSelection: () => {} });
 
   // RTK Query hooks
@@ -39,27 +39,20 @@ function PhotosPage() {
     data: filesResponse,
     isLoading,
     isFetching,
-  } = useGetFilesQuery({
+    isFetchingNextPage,
+    hasNextPage,
+    fetchNextPage,
+  } = useGetFilesInfiniteQuery({
     category: FileCategories.IMAGE,
     recursive: true,
-    pg: page,
     ps: pageSize,
   });
 
-  // Derived / computed variables (part 1)
-  const hasNextPage = filesResponse?.pagination?.hasNext || false;
-
   // Custom & shared hooks
-  const { loaderRef } = useInfinitePaging({
-    hasNext: hasNextPage,
-    isLoading: isFetching,
-    page,
-    setPage,
-    updateParams,
-  });
+  const { loaderRef } = useInfinitePaging({ hasNextPage, isFetching, fetchNextPage });
 
-  // Derived / computed variables (part 2)
-  const photos = useMemo(() => filesResponse?.items || [], [filesResponse]);
+  // Derived / computed variables
+  const photos = useMemo(() => PagingUtils.flattenPages(filesResponse), [filesResponse]);
 
   // Group photos by Month/Year
   const groupedPhotos = useMemo(() => {
@@ -163,7 +156,7 @@ function PhotosPage() {
 
       {/* Infinite Scroll Loader */}
       <div ref={loaderRef} className="py-12 flex flex-col items-center justify-center w-full gap-4">
-        {isFetching && page > 1 && (
+        {isFetchingNextPage && (
           <>
             <Loader size={24} />
             <span className="text-[10px] font-black uppercase tracking-[0.2em] text-label-tertiary animate-pulse">

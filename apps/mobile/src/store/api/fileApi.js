@@ -2,7 +2,7 @@
 import { api } from "@rtkQuery/api";
 
 // Utils
-import { UrlUtils } from "@shared-utils/utils";
+import { PagingUtils, UrlUtils } from "@shared-utils/utils";
 
 // Constants
 import { FileUrls } from "@constants/serviceUrls";
@@ -12,66 +12,38 @@ import { ApiTagTypes } from "@constants/generalConstants";
 // Transformer
 import FileTransformer from "./fileTransformer";
 
-// Rtk utils
-import ApiUtils from "@rtkQuery/apiUtils";
-
 // Db
-import itemsRepository from "@db/repositories/itemsRepository";
-
-// Store
-import { ErrorActions } from "@redux-slices/errorSlice";
+import { savePagesOffline } from "./offlineCache";
 
 // ---------------------------------------------------------------------------
 // Endpoint Definitions
 // ---------------------------------------------------------------------------
 
-async function _cacheFileItems(data) {
-  const rows = (data?.items ?? []).map((file) => ({
-    id: file.id,
-    parentId: file.folderId ?? null,
-    name: file.name,
-    type: "file",
-    size: file.size ?? null,
-    mimeType: file.mimeType ?? null,
-    updatedAt: file.updatedAt ?? null,
-    isOffline: 0,
-  }));
-  if (rows.length) await itemsRepository.upsertItems(rows);
-}
-
-async function _onFulfilled({ queryFulfilled, dispatch }) {
-  let data;
-  try {
-    ({ data } = await queryFulfilled);
-  } catch {
-    // query failed — already surfaced by the global ErrorHandler via customBaseQuery
-    return;
-  }
-  try {
-    await _cacheFileItems(data);
-  } catch {
-    dispatch(ErrorActions.setError({ errorInfo: { message: "Failed to save files for offline use" } }));
-  }
-}
+const _savePagesOffline = savePagesOffline((file) => ({
+  id: file.id,
+  parentId: file.folderId ?? null,
+  name: file.name,
+  type: "file",
+  size: file.size ?? null,
+  mimeType: file.mimeType ?? null,
+  updatedAt: file.updatedAt ?? null,
+  isOffline: 0,
+}));
 
 const getFilesQuery = () => ({
-  query: (params) => ({ url: FileUrls.list, params }),
+  query: ({ queryArg, pageParam }) => ({ url: FileUrls.list, params: { ...queryArg, pg: pageParam } }),
   transformResponse: FileTransformer.transformFileList,
-  serializeQueryArgs: ApiUtils.serializePaginatedQueryArgs,
-  merge: ApiUtils.mergePaginatedArrays(),
-  forceRefetch: ({ currentArg, previousArg }) => currentArg?.pg !== previousArg?.pg,
+  infiniteQueryOptions: PagingUtils.infiniteQueryOptions,
   providesTags: [ApiTagTypes.FILES],
-  onQueryStarted: (_, api) => _onFulfilled(api),
+  onQueryStarted: _savePagesOffline,
 });
 
 const getRecentFilesQuery = () => ({
-  query: (params) => ({ url: FileUrls.recent, params }),
+  query: ({ queryArg, pageParam }) => ({ url: FileUrls.recent, params: { ...queryArg, pg: pageParam } }),
   transformResponse: FileTransformer.transformFileList,
-  serializeQueryArgs: ApiUtils.serializePaginatedQueryArgs,
-  merge: ApiUtils.mergePaginatedArrays(),
-  forceRefetch: ({ currentArg, previousArg }) => currentArg?.pg !== previousArg?.pg,
+  infiniteQueryOptions: PagingUtils.infiniteQueryOptions,
   providesTags: [ApiTagTypes.FILES],
-  onQueryStarted: (_, api) => _onFulfilled(api),
+  onQueryStarted: _savePagesOffline,
 });
 
 const deleteFileMutation = () => ({
@@ -125,8 +97,8 @@ const copyFileMutation = () => ({
 
 export const fileApi = api.injectEndpoints({
   endpoints: (builder) => ({
-    getFiles: builder.query(getFilesQuery()),
-    getRecentFiles: builder.query(getRecentFilesQuery()),
+    getFiles: builder.infiniteQuery(getFilesQuery()),
+    getRecentFiles: builder.infiniteQuery(getRecentFilesQuery()),
     deleteFile: builder.mutation(deleteFileMutation()),
     renameFile: builder.mutation(renameFileMutation()),
     toggleFileFavorite: builder.mutation(toggleFileFavoriteMutation()),
@@ -137,8 +109,8 @@ export const fileApi = api.injectEndpoints({
 });
 
 export const {
-  useGetFilesQuery,
-  useGetRecentFilesQuery,
+  useGetFilesInfiniteQuery,
+  useGetRecentFilesInfiniteQuery,
   useDeleteFileMutation,
   useRenameFileMutation,
   useToggleFileFavoriteMutation,

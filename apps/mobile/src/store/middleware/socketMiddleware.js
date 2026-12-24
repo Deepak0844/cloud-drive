@@ -1,8 +1,12 @@
 import socketClient from "@services/socketClient";
 import { api } from "@rtkQuery/api";
 
+// Utils
+import { ThrottleUtils } from "@shared-utils/utils";
+
 // Constants
 import { ApiTagTypes } from "@constants/generalConstants";
+import { TIMEOUTS } from "@shared-constants";
 
 // Actions
 import { setAuthenticated, resetAuth } from "@redux-slices/authSlice";
@@ -23,8 +27,13 @@ async function connectAndBind(store) {
   if (_bound) return;
   _bound = true;
   await socketClient.connect();
+  // A photo backup causes an event per file, and each one reloads every loaded page
+  const invalidate = ThrottleUtils.batchCalls(
+    (tags) => store.dispatch(api.util.invalidateTags(tags)),
+    TIMEOUTS.LIVE_REFRESH_MS
+  );
   Object.entries(EVENT_TAG_MAP).forEach(([event, tags]) => {
-    socketClient.on(event, () => store.dispatch(api.util.invalidateTags(tags)));
+    socketClient.on(event, () => invalidate(tags));
   });
 }
 

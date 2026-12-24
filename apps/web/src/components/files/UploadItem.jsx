@@ -13,6 +13,7 @@ import { DEFAULT_CHUNK_SIZE, UploadStatus } from "@constants/uiConstants";
 
 // Hooks
 import { useUploadDetails } from "@contexts/UploadContext";
+import { useLeaveWarning } from "@hooks/useLeaveWarning";
 
 // Services (RTK Query hooks)
 import { useUploadFileChunkedMutation } from "@services/api/fileApi";
@@ -32,8 +33,9 @@ function UploadItem({ upload }) {
   const [uploadFileChunked] = useUploadFileChunkedMutation();
 
   // Custom & shared hooks
-  const { id, file, folderId, initPromise, fingerprint } = upload;
+  const { id, file, folderId, openSession, fingerprint } = upload;
   const { removeUpload } = useUploadDetails();
+  useLeaveWarning(status === UploadStatus.UPLOADING || status === UploadStatus.PAUSED);
 
   const hasStartedRef = useRef(false);
   const speedWindowRef = useRef([]);
@@ -73,11 +75,13 @@ function UploadItem({ upload }) {
 
   const executeUpload = useCallback(
     async function executeUpload() {
+      // Held here too: the upload continues if this component is removed, for example by the error page
+      const release = UploadSessionStore.holdUploadSession(fingerprint);
       try {
         let initData = null;
         const safeChunkSize = UPLOAD_CHUNK_SIZE || DEFAULT_CHUNK_SIZE;
         if (!stateRef.current.uploadId && file.size > safeChunkSize) {
-          initData = await initPromise;
+          initData = await openSession();
         }
 
         const promise = uploadFileChunked({
@@ -124,9 +128,11 @@ function UploadItem({ upload }) {
           setSpeed(0);
           setEta(null);
         }
+      } finally {
+        release();
       }
     },
-    [file, fingerprint, folderId, id, initPromise, removeUpload, updateSpeed, uploadFileChunked]
+    [file, fingerprint, folderId, id, openSession, removeUpload, updateSpeed, uploadFileChunked]
   );
 
   const start = useCallback(
@@ -192,6 +198,8 @@ function UploadItem({ upload }) {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => UploadSessionStore.holdUploadSession(fingerprint), [fingerprint]);
 
   // Derived / computed variables
   const fileIcon = useMemo(() => getFileIcon(file.type), [file.type]);

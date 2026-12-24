@@ -20,7 +20,7 @@ export default function FileGrid({
   files,
   isContentsLoading,
   isContentsFetching,
-  paginationData,
+  hasNextPage = false,
   loaderRef,
   viewMode,
   selectedItems,
@@ -129,19 +129,22 @@ export default function FileGrid({
               })}
             </div>
           )}
+        </div>
+      )}
 
-          <div ref={loaderRef} className="py-8 flex flex-col items-center justify-center gap-4 w-full">
-            {isContentsFetching ? (
-              <>
-                <Loader size={24} />
-                <span className="text-label-tertiary text-sm font-medium">Loading more files...</span>
-              </>
-            ) : paginationData?.hasNext ? (
-              <span className="text-label-tertiary text-sm italic opacity-60">Scroll for more</span>
-            ) : (
-              <span className="text-label-tertiary text-sm italic opacity-60">No more files</span>
-            )}
-          </div>
+      {/* Outside both sections: the first page may hold only folders, with files still to come */}
+      {(folders.length > 0 || files.length > 0) && (
+        <div ref={loaderRef} className="py-8 flex flex-col items-center justify-center gap-4 w-full">
+          {isContentsFetching ? (
+            <>
+              <Loader size={24} />
+              <span className="text-label-tertiary text-sm font-medium">Loading more files...</span>
+            </>
+          ) : hasNextPage ? (
+            <span className="text-label-tertiary text-sm italic opacity-60">Scroll for more</span>
+          ) : (
+            <span className="text-label-tertiary text-sm italic opacity-60">No more files</span>
+          )}
         </div>
       )}
 
@@ -191,7 +194,7 @@ FileGrid.propTypes = {
   files: PropTypes.array.isRequired,
   isContentsLoading: PropTypes.bool.isRequired,
   isContentsFetching: PropTypes.bool.isRequired,
-  paginationData: PropTypes.object,
+  hasNextPage: PropTypes.bool,
   loaderRef: PropTypes.object.isRequired,
   viewMode: PropTypes.string.isRequired,
   selectedItems: PropTypes.array.isRequired,

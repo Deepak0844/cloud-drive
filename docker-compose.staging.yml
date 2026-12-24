@@ -18,7 +18,9 @@ services:
     env_file:
       - apps/server/env/.env.staging
     environment:
-      - NODE_ENV=staging
+      # Staging runs as production: same cookies, limits and logging. env_file supplies its values.
+      - NODE_ENV=production
+      - TRUST_PROXY_HOPS=1 # nginx
       - NAS_STORAGE_PATH=/storage
     volumes:
       - ${NAS_HOST_PATH:?NAS_HOST_PATH must be set in .env.staging}:/storage

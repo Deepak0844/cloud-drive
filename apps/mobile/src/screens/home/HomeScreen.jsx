@@ -5,7 +5,7 @@ import { Search, Bell } from "lucide-react-native";
 
 // Rtk
 import { useGetQuotaUsageQuery, useGetQuotaBreakdownQuery } from "@api/quotaApi";
-import { useGetRecentFilesQuery } from "@api/fileApi";
+import { useGetRecentFilesInfiniteQuery } from "@api/fileApi";
 import { useGetNotificationsQuery } from "@api/notificationApi";
 
 // Utils
@@ -170,7 +170,7 @@ export default function HomeScreen({ navigation = {} }) {
     isLoading: recentLoading,
     isFetching: recentFetching,
     refetch: refetchRecent,
-  } = useGetRecentFilesQuery({ limit: 6 });
+  } = useGetRecentFilesInfiniteQuery({ limit: 6 });
   const { data: notifications } = useGetNotificationsQuery();
 
   const isLoading = quotaLoading || recentLoading;
@@ -250,7 +250,7 @@ export default function HomeScreen({ navigation = {} }) {
             onRetry={handleRetry}
           />
           <RecentFilesList
-            items={recent?.items ?? []}
+            items={recent?.pages[0]?.items ?? []}
             onNavigate={(item) => navigation.navigate(AppScreens.FILE_DETAIL, { file: item })}
             onSeeAll={() => navigation.navigate(AppScreens.RECENT)}
           />

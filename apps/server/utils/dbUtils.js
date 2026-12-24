@@ -17,9 +17,11 @@ import config from "#config/env.js";
 
 // Constants
 import { ErrorMessages } from "#constants/generalConstants.js";
-import { ItemTypes } from "@shared-constants/constants";
+import { HttpStatus, ItemTypes } from "@shared-constants/constants";
 
 // Utils
+import { AppError } from "#utils/errorUtils.js";
+import FolderUtils from "#utils/folderUtils.js";
 import logger from "#utils/logger.js";
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -127,6 +129,9 @@ async function restoreRecursive(type, id, userId) {
     updateData.folder = newParent;
   } else {
     updateData.parent = newParent;
+    if (item.is_deleted) {
+      updateData.name = await FolderUtils.getUniqueFolderName(userId, newParent, item.name);
+    }
   }
 
   await model.updateOne({ _id: id, user: userId }, updateData);
@@ -153,7 +158,8 @@ async function restoreRecursive(type, id, userId) {
  */
 async function permanentDeleteRecursive(type, id, userId) {
   if (type === ItemTypes.FILE) {
-    const file = await File.findOne({ _id: id, user: userId });
+    // Deleting the record first means only one of several concurrent calls frees the quota
+    const file = await File.findOneAndDelete({ _id: id, user: userId });
     if (file) {
       // Remove all physical files associated with this record
       safeUnlink(file.storage_path);
@@ -165,15 +171,12 @@ async function permanentDeleteRecursive(type, id, userId) {
       // Purge any cached HLS segments for this file
       await HlsCacheUtils.purgeFileCache(config.NAS_STORAGE_PATH, file._id.toString());
 
-      // Atomically decrement quota — $max:0 prevents going negative in a single operation
-      // Decrement quota — fetch current value first to avoid aggregation pipeline syntax
-      const userDoc = await User.findById(userId).select("used_bytes");
-      if (userDoc) {
-        const newUsedBytes = Math.max((userDoc.used_bytes || 0) - (file.size_bytes || 0), 0);
-        await User.findByIdAndUpdate(userId, { $set: { used_bytes: newUsedBytes } });
-      }
-
-      await file.deleteOne();
+      // Decrement in one database operation so parallel deletes cannot overwrite each other
+      await User.updateOne(
+        { _id: userId },
+        [{ $set: { used_bytes: { $max: [0, { $subtract: ["$used_bytes", file.size_bytes || 0] }] } } }],
+        { updatePipeline: true }
+      );
     }
   } else if (type === ItemTypes.FOLDER) {
     // 1. Delete all files in this folder
@@ -199,6 +202,8 @@ async function permanentDeleteRecursive(type, id, userId) {
  * Recursively copies an item and its descendants
  */
 async function copyRecursive(type, id, targetFolderId, userId) {
+  await FolderUtils.assertFolderOwned(userId, targetFolderId);
+
   if (type === ItemTypes.FILE) {
     const sourceFile = await File.findOne({ _id: id, user: userId });
     if (!sourceFile) {
@@ -208,7 +213,7 @@ async function copyRecursive(type, id, targetFolderId, userId) {
     // Check quota
     const canUpload = await FileService.checkQuota(userId, sourceFile.size_bytes);
     if (!canUpload) {
-      throw new Error(ErrorMessages.QUOTA_EXCEEDED);
+      throw new AppError(ErrorMessages.QUOTA_EXCEEDED, HttpStatus.FORBIDDEN);
     }
 
     const uniqueName = await FileService.getUniqueFilename(userId, targetFolderId, sourceFile.original_name);
@@ -304,13 +309,13 @@ async function copyRecursive(type, id, targetFolderId, userId) {
 
     // Prevent copying a folder into itself or its own descendant
     if (await isDescendant(id, targetFolderId, userId)) {
-      throw new Error(ErrorMessages.INVALID_MOVE);
+      throw new AppError(ErrorMessages.INVALID_MOVE, HttpStatus.BAD_REQUEST);
     }
 
     // Create new folder
     const newFolder = await Folder.create({
       user: userId,
-      name: `${sourceFolder.name} (Copy)`,
+      name: await FolderUtils.getUniqueFolderName(userId, targetFolderId, `${sourceFolder.name} (Copy)`),
       parent: targetFolderId || null,
       path: sourceFolder.path,
     });
@@ -338,6 +343,8 @@ async function copyRecursive(type, id, targetFolderId, userId) {
  * Prevents circular folder moves by checking the full ancestor chain.
  */
 async function moveItem(type, id, targetFolderId, userId) {
+  await FolderUtils.assertFolderOwned(userId, targetFolderId);
+
   if (type === ItemTypes.FILE) {
     const file = await File.findOneAndUpdate(
       { _id: id, user: userId },
@@ -348,7 +355,7 @@ async function moveItem(type, id, targetFolderId, userId) {
   } else if (type === ItemTypes.FOLDER) {
     // Prevent moving into itself or any of its own descendants
     if (await isDescendant(id, targetFolderId, userId)) {
-      throw new Error(ErrorMessages.INVALID_MOVE);
+      throw new AppError(ErrorMessages.INVALID_MOVE, HttpStatus.BAD_REQUEST);
     }
     const folder = await Folder.findOneAndUpdate(
       { _id: id, user: userId },

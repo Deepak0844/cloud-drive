@@ -44,6 +44,7 @@ export const ErrorMessages = {
   INVALID_CREDENTIALS: "Invalid credentials",
   USER_NOT_FOUND: "User not found",
   UPLOAD_NOT_FOUND: "Upload session not found",
+  INTEGRITY_CHECK_FAILED: "Storage integrity check failed",
   NO_CHUNKS_FOUND: "No chunks found for this upload",
   FILE_NOT_FOUND: "File not found",
   FOLDER_NOT_FOUND: "Folder not found",
@@ -68,6 +69,8 @@ export const ErrorMessages = {
   THUMBNAIL_FAILED: "Thumbnail generation failed",
   THUMBNAIL_NOT_AVAILABLE: "Thumbnail not available",
   FOLDER_ALREADY_EXISTS: "Folder with this name already exists",
+  NAME_ALREADY_EXISTS: "An item with this name already exists",
+  CHUNK_OUT_OF_BOUNDS: "Chunk does not match the size declared for this upload",
   ALREADY_PENDING_REQUEST: "You already have a pending quota request",
   TOKEN_EXPIRED: "Your session has expired, please log in again",
   FILE_TYPE_NOT_ALLOWED: "This file type is not allowed",
@@ -76,6 +79,7 @@ export const ErrorMessages = {
   PREVIEW_NOT_SUPPORTED: "Preview not supported for this file type",
   STREAMING_NOT_SUPPORTED: "Streaming not supported for this file type",
   INCORRECT_PASSWORD: "Incorrect current password",
+  PREVIOUS_KEY_MISSING: "Set STORAGE_ENCRYPTION_KEY_PREVIOUS to the old key and restart the server first",
   CHUNK_HASH_MISMATCH: "Chunk integrity check failed: hash mismatch",
   UPLOAD_SIZE_MISMATCH: "File assembly failed: size mismatch",
   UPLOAD_FINALIZE_FAILED: "Failed to finalize upload",
@@ -85,7 +89,7 @@ export const ErrorMessages = {
   MEDIA_METADATA_FAILED: "Could not read media file metadata",
   INVALID_SEGMENT: "Invalid segment identifier",
   PLAYBACK_TYPE_UNSUPPORTED: "Playback info is only available for video and audio files",
-  UNKNOWN_ERROR: "Unknown error",
+  TOO_MANY_PASSWORD_ATTEMPTS: "Too many attempts with a wrong password, please try again after 15 minutes",
   CSRF_INVALID: "Invalid or missing CSRF token",
 };
 
@@ -143,6 +147,9 @@ export const NotificationMessages = {
   NEW_LOGIN_TITLE: "New login to your Cloud Drive account",
   NEW_LOGIN_BODY:
     "We noticed a new login to your Cloud Drive account. If this was you, you can safely ignore this email. If you did not log in, please reset your password immediately and contact support.",
+  EMAIL_CHANGED_TITLE: "Your Cloud Drive email address was changed",
+  EMAIL_CHANGED_BODY:
+    "Your account now uses a different email address. If you did not make this change, please contact support immediately.",
   TRASH_EMAIL_SUBJECT: "Your storage has been optimized 🧹",
 };
 
@@ -179,6 +186,25 @@ export const CookieConfig = {
   MAX_AGE_MS: 7 * 24 * 60 * 60 * 1000, // 7 days — kept for backward compat
   ACCESS_MAX_AGE_MS: 15 * 60 * 1000, // 15 minutes for access token
   REFRESH_MAX_AGE_MS: 7 * 24 * 60 * 60 * 1000, // 7 days for refresh token
+};
+
+/**
+ * Health check and shutdown. Docker waits 10 s for a health check and 30 s for a shutdown.
+ */
+export const HealthConfig = {
+  STORAGE_TIMEOUT_MS: 5000,
+  // Docker kills the server after 30 seconds (stop_grace_period in docker-compose.yml), so both must fit in
+  SHUTDOWN_TIMEOUT_MS: 20 * 1000, // for running requests
+  SHUTDOWN_CLEANUP_MS: 5 * 1000, // after that, for the rest
+};
+
+/**
+ * Checks for damaged files in storage (see integrityUtils.js)
+ */
+export const IntegrityConfig = {
+  // Files up to this size are checked before they are served, larger ones in the background
+  CHECK_FIRST_MAX_BYTES: 16 * 1024 * 1024,
+  MAX_REMEMBERED_FILES: 10000,
 };
 
 /**
@@ -228,10 +254,15 @@ export const MediaProcessing = {
   THUMBNAIL_SIZE: 300,
   // sharp JPEG quality (0-100)
   THUMBNAIL_JPEG_QUALITY: 85,
-  // heic-convert quality (0-1 float)
-  HEIC_CONVERT_QUALITY: 0.85,
+  // JPEG quality (0-100) for the full-size preview of a HEIC photo
+  HEIC_PREVIEW_QUALITY: 80,
+  MAX_CONCURRENT_THUMBNAILS: 2,
+  // A file whose thumbnail failed is not tried again for this long (ms)
+  THUMBNAIL_RETRY_MS: 60 * 60 * 1000,
   // Maximum stdout buffer for execFile ffmpeg calls (10 MB)
   FFMPEG_MAX_BUFFER: 10 * 1024 * 1024,
+  // A program or worker that makes a thumbnail is stopped after this long, so it cannot block the others
+  THUMBNAIL_TOOL_TIMEOUT_MS: 2 * 60 * 1000,
   // Timeout for external thumbnailer processes (ms)
   FFMPEG_TIMEOUT_MS: 15000,
   // Minimum size (bytes) for a JPEG to be considered valid (rejects black frames)

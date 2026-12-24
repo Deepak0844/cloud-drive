@@ -24,6 +24,8 @@ import {
 import logger from "#utils/logger.js";
 import FormatUtils from "#utils/formatUtils.js";
 import FileUtils from "#utils/fileUtils.js";
+import FolderUtils from "#utils/folderUtils.js";
+import IntegrityUtils from "#utils/integrityUtils.js";
 import MetadataService from "#services/metadataService.js";
 import CryptoUtils from "#utils/cryptoUtils.js";
 import MediaUtils from "#utils/mediaUtils.js";
@@ -151,7 +153,8 @@ async function recalculateUsedBytes(userId) {
   const userBefore = await User.findById(userId).select("used_bytes quota_bytes");
 
   const result = await File.aggregate([
-    { $match: { user: new mongoose.Types.ObjectId(userId), is_deleted: false } },
+    // Trashed files stay on disk and only free their space when permanently deleted
+    { $match: { user: new mongoose.Types.ObjectId(userId) } },
     { $group: { _id: null, total: { $sum: "$size_bytes" } } },
   ]);
 
@@ -336,7 +339,7 @@ async function getUniqueFilename(userId, folderId, originalName) {
  * The copy gets its own stable physical path based on its new DB ObjectId.
  */
 async function copyFileInternal(userId, fileId, targetFolderId) {
-  const sourceFile = await File.findOne({ _id: fileId, user: userId });
+  const sourceFile = await File.findOne({ _id: fileId, user: userId }).select("+integrity_hmac");
   if (!sourceFile) {
     return;
   }
@@ -369,7 +372,10 @@ async function copyFileInternal(userId, fileId, targetFolderId) {
 
   // Copy physical file
   if (fs.existsSync(sourceFile.storage_path)) {
-    fs.copyFileSync(sourceFile.storage_path, newPath);
+    // Copied under a hidden name first, so a storage sync that runs now does not see a half-copied file
+    const partialPath = path.join(path.dirname(newPath), `.${path.basename(newPath)}`);
+    await fs.promises.copyFile(sourceFile.storage_path, partialPath);
+    await fs.promises.rename(partialPath, newPath);
   }
 
   newFile.storage_path = newPath;
@@ -544,21 +550,9 @@ async function finalizeUploadedFile({
   const stablePath = getPhysicalFilePath(userId, fileId.toString(), `.${finalExtension}`);
 
   const plaintextKey = CryptoUtils.unwrapUserKey(user.encryption_key_wrapped);
-  const cipher = CryptoUtils.getCipherStream(plaintextKey, iv);
 
-  // 3. Encrypt and save to disk
-  await new Promise((resolve, reject) => {
-    const readStream = fs.createReadStream(finalUploadPath);
-    const writeStream = fs.createWriteStream(stablePath);
-
-    readStream.pipe(cipher).pipe(writeStream).on("finish", resolve).on("error", reject);
-
-    readStream.on("error", reject);
-    cipher.on("error", reject);
-  });
-
-  // 3a. Compute HMAC over the ciphertext for storage-integrity verification on download
-  const integrityHmac = await CryptoUtils.computeFileHmac(plaintextKey, stablePath);
+  // 3. Encrypt and save to disk. The HMAC detects damage to the stored file later.
+  const integrityHmac = await CryptoUtils.encryptFile(plaintextKey, iv, finalUploadPath, stablePath);
 
   // 4. Cleanup final temp file
   await fs.promises.unlink(finalUploadPath).catch(() => {});
@@ -591,6 +585,13 @@ async function finalizeUploadedFile({
 }
 
 async function processUpload(userId, folderId, fileObj) {
+  try {
+    await FolderUtils.assertFolderOwned(userId, folderId);
+  } catch (ex) {
+    FileUtils.cleanupFile(fileObj.path);
+    throw ex;
+  }
+
   const hasQuota = await checkQuota(userId, fileObj.size);
   if (!hasQuota) {
     FileUtils.cleanupFile(fileObj.path);
@@ -711,7 +712,7 @@ async function getFiles(userId, queryParams) {
   query = applyAdvancedFilters(query, queryParams, false);
 
   const page = pg || pn;
-  const sort = isFav ? "-favorited_at" : "-createdAt";
+  const sort = isFav ? "-favorited_at -_id" : "-createdAt -_id";
 
   return paginateQuery(File, query, { pg: page, ps, sort, populate: { path: "folder", select: "name" } });
 }
@@ -733,7 +734,7 @@ async function getRecentFiles(userId, queryParams) {
   return paginateQuery(File, query, {
     pg: page,
     ps: pageSize,
-    sort: "-last_opened_at",
+    sort: "-last_opened_at -_id", // _id keeps the order stable between pages when times are equal
     populate: { path: "folder", select: "name" },
   });
 }
@@ -846,8 +847,13 @@ async function getPlaybackInfo(userId, fileId) {
 /**
  * Fetch file record and decryption credentials for a user.
  * Used by controllers that need to stream/decrypt file bytes.
+ *
+ * @param {string} userId
+ * @param {string} fileId
+ * @param {{ check?: boolean, skipLarge?: boolean }} options  check: false when the stored file itself is not
+ *   served; skipLarge: see IntegrityUtils.assertFileIntact
  */
-async function getFileWithKey(userId, fileId) {
+async function getFileWithKey(userId, fileId, { check = true, skipLarge = false } = {}) {
   const file = await File.findOne({ _id: fileId, user: userId }).select("+integrity_hmac");
   if (!file) {
     throw new AppError(ErrorMessages.FILE_NOT_FOUND, HttpStatus.NOT_FOUND);
@@ -860,14 +866,8 @@ async function getFileWithKey(userId, fileId) {
 
   const plaintextKey = CryptoUtils.unwrapUserKey(user.encryption_key_wrapped);
 
-  if (file.integrity_hmac) {
-    const valid = await CryptoUtils.verifyFileHmac(plaintextKey, file.storage_path, file.integrity_hmac);
-    if (!valid) {
-      logger.error(`[FileService] HMAC verification failed for file ${file._id} — storage may be corrupted`);
-      throw new AppError("Storage integrity check failed", HttpStatus.INTERNAL_SERVER_ERROR);
-    }
-  } else {
-    logger.warn(`[FileService] integrity_hmac absent for file ${file._id} — legacy file`);
+  if (check) {
+    await IntegrityUtils.assertFileIntact(file, plaintextKey, { skipLarge });
   }
 
   const iv = Buffer.from(file.encryption_iv, "hex");
@@ -880,80 +880,6 @@ async function getUserQuota(userId) {
     throw new AppError(ErrorMessages.USER_NOT_FOUND, HttpStatus.NOT_FOUND);
   }
   return { quota_bytes: user.quota_bytes, used_bytes: user.used_bytes };
-}
-
-const MIN_THUMB_BYTES = 2000;
-
-/**
- * Ensures a valid encrypted thumbnail exists for the given file, generating
- * one if needed. Returns { thumbPath, thumbIv } when ready, null otherwise.
- */
-async function getOrGenerateThumbnail(file, plaintextKey, iv) {
-  const userId = file.user.toString();
-  const fileId = file._id.toString();
-  const thumbDir = getThumbnailDir(userId);
-  const thumbPath = path.join(thumbDir, `${fileId}.jpg`);
-
-  const thumbSize = fs.existsSync(thumbPath) ? fs.statSync(thumbPath).size : 0;
-  const thumbExistsAndValid = thumbSize >= MIN_THUMB_BYTES && !!file.thumbnail_iv;
-
-  if (!thumbExistsAndValid && fs.existsSync(thumbPath)) {
-    fs.unlinkSync(thumbPath);
-    if (file.thumbnail_path || file.thumbnail_iv) {
-      file.thumbnail_path = null;
-      file.thumbnail_iv = null;
-      await file.save();
-    }
-  }
-
-  if (!thumbExistsAndValid) {
-    if (!fs.existsSync(file.storage_path)) {
-      return null;
-    }
-    try {
-      const thumbIv = CryptoUtils.generateFileIv();
-      const tempThumbPath = `${thumbPath}.tmp`;
-
-      if (file.category === FileCategories.IMAGE || file.mime_type?.startsWith("image/")) {
-        await MediaUtils.generateImageThumbnail(file.storage_path, tempThumbPath, plaintextKey, iv);
-      } else if (file.category === FileCategories.VIDEO || file.mime_type?.startsWith("video/")) {
-        await MediaUtils.generateVideoThumbnail(file.storage_path, thumbDir, `${fileId}.jpg.tmp`, plaintextKey, iv);
-      } else if (file.category === FileCategories.AUDIO || file.mime_type?.startsWith("audio/")) {
-        await MediaUtils.extractAudioAlbumArt(file.storage_path, tempThumbPath, plaintextKey, iv);
-      } else {
-        return null;
-      }
-
-      const tempThumbSize = fs.existsSync(tempThumbPath) ? fs.statSync(tempThumbPath).size : 0;
-      if (tempThumbSize >= MIN_THUMB_BYTES) {
-        const cipher = CryptoUtils.getCipherStream(plaintextKey, thumbIv);
-        await new Promise((resolve, reject) => {
-          const readStream = fs.createReadStream(tempThumbPath);
-          const writeStream = fs.createWriteStream(thumbPath);
-          readStream.pipe(cipher).pipe(writeStream).on("finish", resolve).on("error", reject);
-        });
-        await fs.promises.unlink(tempThumbPath).catch(() => {});
-        file.thumbnail_path = thumbPath;
-        file.thumbnail_iv = thumbIv.toString("hex");
-        await file.save();
-      } else {
-        if (fs.existsSync(tempThumbPath)) {
-          fs.unlinkSync(tempThumbPath);
-        }
-        logger.warn(`[FileService] Thumbnail undersized (${tempThumbSize}B < ${MIN_THUMB_BYTES}B) for ${fileId}`);
-        return null;
-      }
-    } catch (err) {
-      logger.warn(`[FileService] Thumbnail generation failed for ${fileId}: ${err.message}`);
-      return null;
-    }
-  }
-
-  if (!file.thumbnail_iv) {
-    return null;
-  }
-
-  return { thumbPath, thumbIv: Buffer.from(file.thumbnail_iv, "hex") };
 }
 
 const FileService = {
@@ -987,7 +913,6 @@ const FileService = {
   updateFileTags,
   getPlaybackInfo,
   getFileWithKey,
-  getOrGenerateThumbnail,
   getUserQuota,
 };
 

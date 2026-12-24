@@ -1,5 +1,5 @@
 // React core & third-party libraries
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo } from "react";
 import { useSearchParams } from "react-router-dom";
 
 // Constants
@@ -8,10 +8,6 @@ import { DefaultPagination, QUERY_PARAMS_KEYS } from "@shared-constants/constant
 export function useListPageParams(options = {}) {
   const { defaultPageSize = DefaultPagination.pageSize } = options;
   const [searchParams, setSearchParams] = useSearchParams();
-  const [page, setPage] = useState(() => {
-    const pageParam = searchParams.get(QUERY_PARAMS_KEYS.PAGE_NO);
-    return pageParam ? Number(pageParam) : DefaultPagination.pageNumber;
-  });
 
   const pageSize = useMemo(() => {
     const pageSizeParam = searchParams.get(QUERY_PARAMS_KEYS.PAGE_SIZE);
@@ -53,19 +49,11 @@ export function useListPageParams(options = {}) {
     [searchParams, setSearchParams]
   );
 
-  useEffect(() => {
-    const pageParam = searchParams.get(QUERY_PARAMS_KEYS.PAGE_NO);
-    const newPage = pageParam ? Number(pageParam) : DefaultPagination.pageNumber;
-    if (newPage !== page) setPage(newPage);
-  }, [searchParams, page]);
-
   return {
     advancedFilters,
     debouncedSearch,
-    page,
     pageSize,
     searchParams,
-    setPage,
     setSearchParams,
     updateParams,
   };

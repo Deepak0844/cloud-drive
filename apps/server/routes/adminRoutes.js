@@ -20,7 +20,6 @@ import validate from "#middlewares/validate.js";
 import {
   getUsersQuerySchema,
   handleQuotaRequestSchema,
-  rotateKeySchema,
   updateUserQuotaSchema,
   updateUserStatusSchema,
 } from "#schemas/admin.schema.js";
@@ -38,6 +37,6 @@ router.get("/stats", getSystemStats);
 router.get("/quota-requests", getAllQuotaRequests);
 router.patch("/quota-requests/:id", validate(handleQuotaRequestSchema), handleQuotaRequest);
 router.post("/storage/re-analyze", runStorageReanalysis);
-router.post("/rotate-encryption-key", validate(rotateKeySchema), rotateEncryptionKey);
+router.post("/rotate-encryption-key", rotateEncryptionKey);
 
 export default router;

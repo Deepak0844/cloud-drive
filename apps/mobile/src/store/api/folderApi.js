@@ -2,7 +2,7 @@
 import { api } from "@rtkQuery/api";
 
 // Utils
-import { UrlUtils } from "@shared-utils/utils";
+import { PagingUtils, UrlUtils } from "@shared-utils/utils";
 
 // Constants
 import { FolderUrls } from "@constants/serviceUrls";
@@ -13,49 +13,35 @@ import { ApiTagTypes } from "@constants/generalConstants";
 import FolderTransformer from "./folderTransformer";
 
 // Db
-import itemsRepository from "@db/repositories/itemsRepository";
-
-// Store
-import { ErrorActions } from "@redux-slices/errorSlice";
+import { savePagesOffline } from "./offlineCache";
 
 // ---------------------------------------------------------------------------
 // Endpoint Definitions
 // ---------------------------------------------------------------------------
 
 const getFolderContentsQuery = () => ({
-  query: ({ id }) => ({
+  query: ({ queryArg: { id, ...params }, pageParam }) => ({
     url: id === "root" ? FolderUrls.rootContents : UrlUtils.format(FolderUrls.contents, { id }),
+    params: { ...params, pg: pageParam },
   }),
   transformResponse: FolderTransformer.transformFolderContents,
+  infiniteQueryOptions: PagingUtils.infiniteQueryOptions,
   providesTags: [ApiTagTypes.FOLDERS, ApiTagTypes.FILES],
-  async onQueryStarted(_, { queryFulfilled, dispatch }) {
-    let data;
-    try {
-      ({ data } = await queryFulfilled);
-    } catch {
-      // query failed — already surfaced by the global ErrorHandler via customBaseQuery
-      return;
-    }
-    try {
-      const rows = (data?.items ?? []).map((item) => ({
-        id: item.id,
-        parentId: item.parentId ?? item.folderId ?? null,
-        name: item.name,
-        type: item.type,
-        size: item.size ?? null,
-        mimeType: item.mimeType ?? null,
-        updatedAt: item.updatedAt ?? null,
-        isOffline: 0,
-      }));
-      if (rows.length) await itemsRepository.upsertItems(rows);
-    } catch {
-      dispatch(ErrorActions.setError({ errorInfo: { message: "Failed to save folder contents for offline use" } }));
-    }
-  },
+  onQueryStarted: savePagesOffline((item) => ({
+    id: item.id,
+    parentId: item.parentId ?? item.folderId ?? null,
+    name: item.name,
+    type: item.type,
+    size: item.size ?? null,
+    mimeType: item.mimeType ?? null,
+    updatedAt: item.updatedAt ?? null,
+    isOffline: 0,
+  })),
 });
 
+// Without parentId the server returns the top-level folders only
 const getFoldersQuery = () => ({
-  query: () => ({ url: FolderUrls.list }),
+  query: (params) => ({ url: FolderUrls.list, params }),
   transformResponse: FolderTransformer.transformFolderList,
   providesTags: [ApiTagTypes.FOLDERS],
 });
@@ -108,7 +94,7 @@ const moveFolderMutation = () => ({
 
 export const folderApi = api.injectEndpoints({
   endpoints: (builder) => ({
-    getFolderContents: builder.query(getFolderContentsQuery()),
+    getFolderContents: builder.infiniteQuery(getFolderContentsQuery()),
     getFolders: builder.query(getFoldersQuery()),
     getFolderDetails: builder.query(getFolderDetailsQuery()),
     createFolder: builder.mutation(createFolderMutation()),
@@ -120,7 +106,7 @@ export const folderApi = api.injectEndpoints({
 });
 
 export const {
-  useGetFolderContentsQuery,
+  useGetFolderContentsInfiniteQuery,
   useGetFoldersQuery,
   useGetFolderDetailsQuery,
   useCreateFolderMutation,

@@ -1,3 +1,4 @@
+import { lazy } from "react";
 import { Outlet, createBrowserRouter } from "react-router-dom";
 
 // Constants
@@ -10,17 +11,22 @@ import { MainRoutes } from "./MainRoutes";
 import PublicRoute from "@components/hoc/PublicRoute";
 
 // Pages
-import LoginPage from "@pages/LoginPage";
-import RegisterPage from "@pages/RegisterPage";
 import ErrorPage from "@pages/ErrorPage";
-import ForgotPasswordPage from "@pages/ForgotPasswordPage";
-import ResetPasswordPage from "@pages/ResetPasswordPage";
+
+// Components
+import PageError from "@components/common/PageError";
 
 // Layout
 import AuthLayout from "@components/layout/AuthLayout";
 
 // Utils
 import NavigationSetter from "@components/common/NavigationSetter";
+
+// Each page is downloaded when it is first opened. ErrorPage is not, because it must work without a connection.
+const LoginPage = lazy(() => import("@pages/LoginPage"));
+const RegisterPage = lazy(() => import("@pages/RegisterPage"));
+const ForgotPasswordPage = lazy(() => import("@pages/ForgotPasswordPage"));
+const ResetPasswordPage = lazy(() => import("@pages/ResetPasswordPage"));
 
 function Root() {
   return (
@@ -46,36 +52,41 @@ const Router = createBrowserRouter([
         element: <AuthLayout />,
         children: [
           {
-            path: PageUrls.LoginPage,
-            element: (
-              <PublicRoute>
-                <LoginPage />
-              </PublicRoute>
-            ),
-          },
-          {
-            path: PageUrls.RegisterPage,
-            element: (
-              <PublicRoute>
-                <RegisterPage />
-              </PublicRoute>
-            ),
-          },
-          {
-            path: PageUrls.ForgotPasswordPage,
-            element: (
-              <PublicRoute>
-                <ForgotPasswordPage />
-              </PublicRoute>
-            ),
-          },
-          {
-            path: PageUrls.ResetPasswordPage,
-            element: (
-              <PublicRoute>
-                <ResetPasswordPage />
-              </PublicRoute>
-            ),
+            errorElement: <PageError />,
+            children: [
+              {
+                path: PageUrls.LoginPage,
+                element: (
+                  <PublicRoute>
+                    <LoginPage />
+                  </PublicRoute>
+                ),
+              },
+              {
+                path: PageUrls.RegisterPage,
+                element: (
+                  <PublicRoute>
+                    <RegisterPage />
+                  </PublicRoute>
+                ),
+              },
+              {
+                path: PageUrls.ForgotPasswordPage,
+                element: (
+                  <PublicRoute>
+                    <ForgotPasswordPage />
+                  </PublicRoute>
+                ),
+              },
+              {
+                path: PageUrls.ResetPasswordPage,
+                element: (
+                  <PublicRoute>
+                    <ResetPasswordPage />
+                  </PublicRoute>
+                ),
+              },
+            ],
           },
         ],
       },

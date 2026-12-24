@@ -6,6 +6,9 @@ import User from "#models/User.js";
 import NotificationService from "#services/notificationService.js";
 import SocketService from "#services/socketService.js";
 
+// Config
+import Env from "#config/env.js";
+
 // Constants
 import { ErrorMessages, NotificationMessages, SocketEvents } from "#constants/generalConstants.js";
 import { HttpStatus, NotificationTypes, QuotaStatus } from "@shared-constants/constants";
@@ -129,27 +132,35 @@ async function getAllQuotaRequests(queryParams) {
   return paginateQuery(QuotaRequest, {}, { pg, ps, sort: "-createdAt", populate: "user" });
 }
 
-async function rotateEncryptionKey(newKeyHex) {
-  const newKek = Buffer.from(newKeyHex, "hex");
-  const users = await User.find({
-    encryption_key_wrapped: { $exists: true, $ne: null },
-  }).select("+encryption_key_wrapped");
+/**
+ * Moves all user keys from the previous Master Key to the current one. Files stay readable throughout,
+ * because the server accepts both keys, so this can be repeated until no user is left.
+ */
+async function rotateEncryptionKey() {
+  if (!Env.STORAGE_ENCRYPTION_KEY_PREVIOUS) {
+    throw new AppError(ErrorMessages.PREVIOUS_KEY_MISSING, HttpStatus.BAD_REQUEST);
+  }
+  const users = await User.find({ encryption_key_wrapped: { $exists: true, $ne: null } }).select(
+    "+encryption_key_wrapped"
+  );
 
   let usersRotated = 0;
   const failures = [];
 
-  for (const user of users) {
+  for (const { _id, encryption_key_wrapped: wrappedKey } of users) {
     try {
-      user.encryption_key_wrapped = CryptoUtils.rewrapUserKey(user.encryption_key_wrapped, newKek);
-      await user.save({ validateBeforeSave: false });
-      usersRotated++;
+      const newWrappedKey = CryptoUtils.rewrapUserKey(wrappedKey);
+      if (newWrappedKey) {
+        await User.updateOne({ _id }, { $set: { encryption_key_wrapped: newWrappedKey } });
+        usersRotated++;
+      }
     } catch (ex) {
-      logger.error(`[KeyRotation] Failed for user ${user._id}:`, ex);
-      failures.push({ userId: user._id.toString(), reason: ex.message });
+      logger.error(`[KeyRotation] Failed for user ${_id}:`, ex);
+      failures.push({ userId: _id.toString(), reason: ex.message });
     }
   }
 
-  return { usersRotated, failures };
+  return { usersRotated, usersTotal: users.length, failures };
 }
 
 const AdminService = {

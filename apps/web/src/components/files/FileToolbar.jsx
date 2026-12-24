@@ -5,7 +5,7 @@ import { LayoutGrid, List, Plus, Upload, ChevronDown, ArrowUpDown, Filter } from
 import { cn } from "@lib/utils";
 
 // Constants
-import { DefaultPagination, QUERY_PARAMS_KEYS } from "@shared-constants/constants";
+import { QUERY_PARAMS_KEYS } from "@shared-constants/constants";
 import { VIEW_MODES } from "@constants/uiConstants";
 
 // Components
@@ -51,7 +51,6 @@ export default function FileToolbar({
     updateParams({
       [QUERY_PARAMS_KEYS.SORT_BY]: f,
       [QUERY_PARAMS_KEYS.SORT_ORDER]: o,
-      [QUERY_PARAMS_KEYS.PAGE_NO]: DefaultPagination.pageNumber,
     });
   }
 
@@ -79,7 +78,6 @@ export default function FileToolbar({
                           [QUERY_PARAMS_KEYS.MIN_SIZE]: filters.minSize,
                           [QUERY_PARAMS_KEYS.MAX_SIZE]: filters.maxSize,
                           [QUERY_PARAMS_KEYS.TAG]: filters.tag,
-                          [QUERY_PARAMS_KEYS.PAGE_NO]: DefaultPagination.pageNumber,
                         })
                       }
                       onClear={() =>
@@ -90,7 +88,6 @@ export default function FileToolbar({
                           [QUERY_PARAMS_KEYS.MIN_SIZE]: null,
                           [QUERY_PARAMS_KEYS.MAX_SIZE]: null,
                           [QUERY_PARAMS_KEYS.TAG]: null,
-                          [QUERY_PARAMS_KEYS.PAGE_NO]: DefaultPagination.pageNumber,
                         })
                       }
                       trigger={

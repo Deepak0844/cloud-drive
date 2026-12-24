@@ -1,6 +1,6 @@
 // Utils
 import ApiUtils from "./apiUtils";
-import { UrlUtils } from "@shared-utils/utils";
+import { PagingUtils, UrlUtils } from "@shared-utils/utils";
 import FolderTransformer from "./folderTransformer";
 
 // Constants
@@ -21,35 +21,20 @@ const getFoldersQuery = () => ({
     params,
   }),
   transformResponse: FolderTransformer.transformFolderList,
-  serializeQueryArgs: ApiUtils.serializePaginatedQueryArgs,
-  merge: ApiUtils.mergePaginatedArrays(),
-  providesTags: ApiUtils.paginatedTags(TagTypes.FOLDERS),
+  providesTags: ApiUtils.listTags(TagTypes.FOLDERS),
 });
 
 const getFolderContentsQuery = () => ({
   transformResponse: FolderTransformer.transformFolderContents,
-  query: (arg) => {
-    const id = typeof arg === "string" ? arg : arg?.folderId || ROOT_FOLDER_ID;
-    const params = typeof arg === "object" ? { ...arg } : {};
-    delete params.folderId;
-
-    return {
-      url:
-        id === ROOT_FOLDER_ID || !id
-          ? FolderServiceUrls.getRootFolderContents
-          : UrlUtils.format(FolderServiceUrls.getFolderContents, { id }),
-      params,
-    };
-  },
-  serializeQueryArgs: ApiUtils.serializeFolderContentsQueryArgs,
-  merge: ApiUtils.mergePaginatedArrays(),
-  providesTags: (result, error, arg) => {
-    const id = typeof arg === "string" ? arg : arg?.folderId || ROOT_FOLDER_ID;
-    return [
-      ...ApiUtils.listTags(TagTypes.FOLDERS, id || "ROOT"),
-      ...ApiUtils.listTags(TagTypes.FOLDERS, TagIds.CONTENTS),
-    ];
-  },
+  query: ({ queryArg: { folderId = ROOT_FOLDER_ID, ...params }, pageParam }) => ({
+    url:
+      folderId === ROOT_FOLDER_ID
+        ? FolderServiceUrls.getRootFolderContents
+        : UrlUtils.format(FolderServiceUrls.getFolderContents, { id: folderId }),
+    params: { ...params, pg: pageParam },
+  }),
+  infiniteQueryOptions: PagingUtils.infiniteQueryOptions,
+  providesTags: ApiUtils.listTags(TagTypes.FOLDERS, TagIds.CONTENTS),
 });
 
 const getFolderDetailsQuery = () => ({
@@ -151,7 +136,7 @@ const updateFolderTagsMutation = () => ({
 export const folderApi = api.injectEndpoints({
   endpoints: (builder) => ({
     getFolders: builder.query(getFoldersQuery()),
-    getFolderContents: builder.query(getFolderContentsQuery()),
+    getFolderContents: builder.infiniteQuery(getFolderContentsQuery()),
     getFolderDetails: builder.query(getFolderDetailsQuery()),
     createFolder: builder.mutation(createFolderMutation()),
     renameFolder: builder.mutation(renameFolderMutation()),
@@ -166,7 +151,7 @@ export const folderApi = api.injectEndpoints({
 
 export const {
   useGetFoldersQuery,
-  useGetFolderContentsQuery,
+  useGetFolderContentsInfiniteQuery,
   useGetFolderDetailsQuery,
   useCreateFolderMutation,
   useRenameFolderMutation,

@@ -1,6 +1,7 @@
 import { jest } from "@jest/globals";
-import request from "supertest";
+import request from "#test-helpers/request.helper.js";
 import fs from "fs";
+import os from "os";
 import path from "path";
 import app from "#app";
 import File from "#models/File.js";
@@ -108,9 +109,8 @@ describe("Bulk Operations API", () => {
     it("should copy multiple items to a target folder", async () => {
       const folder = await Folder.create({ name: "Destination", user: user._id, path: "/" });
 
-      // Mock copyFileSync
-      jest.spyOn(fs, "copyFileSync").mockImplementation(() => {});
-      jest.spyOn(fs, "existsSync").mockReturnValue(true);
+      const sourcePath = path.join(os.tmpdir(), `bulk-copy-${user._id}.txt`);
+      await fs.promises.writeFile(sourcePath, "encrypted content");
 
       const file1 = await File.create({
         name: "file1.txt",
@@ -118,9 +118,10 @@ describe("Bulk Operations API", () => {
         user: user._id,
         mime_type: "text/plain",
         size_bytes: 100,
-        storage_path: "/tmp/f1.txt",
+        storage_path: sourcePath,
         category: "document",
         encryption_iv: "iv4",
+        integrity_hmac: "hmac4",
       });
 
       await request(app)
@@ -132,9 +133,12 @@ describe("Bulk Operations API", () => {
         })
         .expect(200);
 
-      const files = await File.find({ folder: folder._id, user: user._id });
+      const files = await File.find({ folder: folder._id, user: user._id }).select("+integrity_hmac");
       expect(files.length).toBe(1);
       expect(files[0].name).toContain("file1.txt");
+      expect(files[0].integrity_hmac).toBe("hmac4");
+      expect(await fs.promises.readFile(files[0].storage_path, "utf8")).toBe("encrypted content");
+      await fs.promises.rm(sourcePath);
     });
   });
 });

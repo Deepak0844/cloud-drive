@@ -4,6 +4,7 @@ import { fileURLToPath } from "url";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 process.env.NAS_STORAGE_PATH = path.resolve(__dirname, "test-storage");
+process.env.TRUST_PROXY_HOPS = "1"; // lets tests act as different clients through X-Forwarded-For
 
 export default {
   testEnvironment: "node",

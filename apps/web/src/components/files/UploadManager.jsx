@@ -1,12 +1,13 @@
 // React core & third-party libraries
 import React, { useState } from "react";
 import { CloudUpload, ChevronDown, ChevronUp } from "lucide-react";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion } from "framer-motion";
 
 // Hooks
 import { useUploadDetails } from "@contexts/UploadContext";
 
 // Components
+import InterruptedUploadItem from "./InterruptedUploadItem";
 import UploadItem from "./UploadItem";
 import { Button } from "@components/ui/button";
 
@@ -15,12 +16,13 @@ function UploadManager() {
   const [minimized, setMinimized] = useState(false);
 
   // Custom & shared hooks
-  const { uploads } = useUploadDetails();
+  const { uploads, interruptedUploads } = useUploadDetails();
 
-  if (uploads.length === 0) return null;
+  if (uploads.length === 0 && interruptedUploads.length === 0) return null;
 
   // Derived / computed variables
-  const totalUploads = uploads.length;
+  const count = uploads.length || interruptedUploads.length;
+  const title = `${count} ${uploads.length > 0 ? "" : "Unfinished "}Upload${count !== 1 ? "s" : ""}`;
 
   // Render
   return (
@@ -42,9 +44,7 @@ function UploadManager() {
           <div className="w-8 h-8 rounded-full bg-primary/20 flex items-center justify-center">
             <CloudUpload size={18} className="text-primary animate-pulse" />
           </div>
-          <span className="font-black text-slate-900 tracking-tight">
-            {totalUploads} Upload{totalUploads !== 1 ? "s" : ""}
-          </span>
+          <span className="font-black text-slate-900 tracking-tight">{title}</span>
         </div>
         <Button
           variant="ghost"
@@ -60,23 +60,23 @@ function UploadManager() {
       </div>
 
       {/* Upload Items List */}
-      <AnimatePresence>
-        {!minimized && (
-          <motion.div
-            initial={{ height: 0, opacity: 0 }}
-            animate={{ height: "auto", opacity: 1 }}
-            exit={{ height: 0, opacity: 0 }}
-            transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
-            className="overflow-hidden bg-surface-alt/20"
-          >
-            <div className="max-h-96 overflow-y-auto p-4 flex flex-col gap-3 custom-scrollbar">
-              {uploads.map((upload) => (
-                <UploadItem key={upload.id} upload={upload} />
-              ))}
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      {/* Only hidden when minimized: each UploadItem runs its upload, so unmounting would restart it */}
+      <motion.div
+        initial={false}
+        animate={minimized ? { height: 0, opacity: 0 } : { height: "auto", opacity: 1 }}
+        transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
+        className="overflow-hidden bg-surface-alt/20"
+        inert={minimized}
+      >
+        <div className="max-h-96 overflow-y-auto p-4 flex flex-col gap-3 custom-scrollbar">
+          {uploads.map((upload) => (
+            <UploadItem key={upload.id} upload={upload} />
+          ))}
+          {interruptedUploads.map((session) => (
+            <InterruptedUploadItem key={session.fingerprint} session={session} />
+          ))}
+        </div>
+      </motion.div>
     </div>
   );
 }

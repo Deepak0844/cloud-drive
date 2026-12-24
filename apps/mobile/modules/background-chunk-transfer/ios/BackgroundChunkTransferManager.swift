@@ -549,8 +549,11 @@ public final class BackgroundChunkTransferManager: NSObject {
     // SQLite write precedes the emit so the JS listener's refreshNow sees the row as "complete".
     SqliteProgressWriter.markComplete(transferId: params.transferId)
     TransferResumeStore.remove(transferId: params.transferId)
-    // Delete the durable documentDirectory upload copy (JS's own deleteAsync stays idempotent).
-    try? FileManager.default.removeItem(at: sourceUrl)
+    // Delete only our own upload copy (JS's own deleteAsync stays idempotent). A photo-backup source
+    // is the user's original.
+    if isPendingUploadCopy(sourceUrl) {
+      try? FileManager.default.removeItem(at: sourceUrl)
+    }
     // Notification first (no-ops while the Activity is up), then end the Activity on "Uploaded".
     showCompleteNotification(fileName: params.fileName)
     emitEvent(transferId: params.transferId, type: "upload", status: "complete", progress: 100.0, cloudFileId: cloudFileId)
@@ -651,6 +654,15 @@ public final class BackgroundChunkTransferManager: NSObject {
       return url
     }
     return URL(fileURLWithPath: uriString)
+  }
+
+  /// True only for files under Documents/pending-uploads, where uploadQueue.js puts its copies.
+  private func isPendingUploadCopy(_ url: URL) -> Bool {
+    guard let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else {
+      return false
+    }
+    let root = documents.appendingPathComponent("pending-uploads").standardizedFileURL.resolvingSymlinksInPath().path
+    return url.standardizedFileURL.resolvingSymlinksInPath().path.hasPrefix(root + "/")
   }
 
   // MARK: - Download engine (single request, no chunking — server Range support + the native

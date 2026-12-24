@@ -31,4 +31,7 @@ const notificationSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+// The notification list, newest first
+notificationSchema.index({ user: 1, createdAt: -1 });
+
 export default mongoose.model("Notification", notificationSchema);

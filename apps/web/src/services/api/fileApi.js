@@ -3,7 +3,7 @@ import ApiUtils from "./apiUtils";
 import HttpClientFactory from "@utils/httpClientFactory";
 import FileTransformer from "./fileTransformer";
 import ChunkUploadUtils from "@utils/chunkUploadUtils";
-import { UrlUtils } from "@shared-utils/utils";
+import { PagingUtils, UrlUtils } from "@shared-utils/utils";
 
 // Constants
 import { TagIds, TagTypes } from "@constants/apiTags";
@@ -20,24 +20,22 @@ import api from "./api";
 // ---------------------------------------------------------------------------
 
 const getFilesQuery = () => ({
-  query: (params) => ({
+  query: ({ queryArg, pageParam }) => ({
     url: FileServiceUrls.getFileList,
-    params,
+    params: { ...queryArg, pg: pageParam },
   }),
   transformResponse: FileTransformer.transformFileList,
-  serializeQueryArgs: ApiUtils.serializePaginatedQueryArgs,
-  merge: ApiUtils.mergePaginatedArrays(),
-  providesTags: ApiUtils.paginatedTags(TagTypes.FILES),
+  infiniteQueryOptions: PagingUtils.infiniteQueryOptions,
+  providesTags: ApiUtils.listTags(TagTypes.FILES),
 });
 
 const getRecentFilesQuery = () => ({
-  query: (params) => ({
+  query: ({ queryArg, pageParam }) => ({
     url: FileServiceUrls.getRecentFileList,
-    params,
+    params: { ...queryArg, pg: pageParam },
   }),
   transformResponse: FileTransformer.transformFileList,
-  serializeQueryArgs: ApiUtils.serializePaginatedQueryArgs,
-  merge: ApiUtils.mergePaginatedArrays(),
+  infiniteQueryOptions: PagingUtils.infiniteQueryOptions,
   providesTags: ApiUtils.listTags(TagTypes.FILES, TagIds.RECENT),
 });
 
@@ -283,6 +281,7 @@ const getPlaybackInfoQuery = () => ({
 const getChunkUploadStatusQuery = () => ({
   query: (uploadId) => ({
     url: `${FileServiceUrls.uploadChunkStatus}?uploadId=${encodeURIComponent(uploadId)}`,
+    onError: { suppressGlobalError: true }, // an upload the server dropped is simply started again
   }),
   transformResponse: (res) => res.data,
   // Never serve a stale response — always hit the server on resume
@@ -295,8 +294,8 @@ const getChunkUploadStatusQuery = () => ({
 
 export const fileApi = api.injectEndpoints({
   endpoints: (builder) => ({
-    getFiles: builder.query(getFilesQuery()),
-    getRecentFiles: builder.query(getRecentFilesQuery()),
+    getFiles: builder.infiniteQuery(getFilesQuery()),
+    getRecentFiles: builder.infiniteQuery(getRecentFilesQuery()),
     getChunkUploadStatus: builder.query(getChunkUploadStatusQuery()),
     initChunkedUpload: builder.mutation(initChunkedUploadMutation()),
     finalizeChunkedUpload: builder.mutation(finalizeChunkedUploadMutation()),
@@ -315,8 +314,8 @@ export const fileApi = api.injectEndpoints({
 });
 
 export const {
-  useGetFilesQuery,
-  useGetRecentFilesQuery,
+  useGetFilesInfiniteQuery,
+  useGetRecentFilesInfiniteQuery,
   useGetChunkUploadStatusQuery,
   useUploadFileMutation,
   useUploadFileChunkedMutation,

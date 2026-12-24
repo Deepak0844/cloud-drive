@@ -9,7 +9,6 @@ A self-hosted personal cloud storage application with file management, photo org
 - **File management** — upload, download, rename, move, copy, and organise files into folders
 - **Chunked uploads** — large files upload in resumable chunks with MIME magic-byte verification
 - **Photo library** — automatic categorisation, EXIF metadata extraction, HEIC/HEIF conversion
-- **Face recognition** — face detection and grouping powered by face-api.js and TensorFlow.js
 - **Video streaming** — on-demand HLS session transcoding with per-segment caching; AVI, MKV, and HEVC transcoded server-side; MP4 Fast-Start optimisation on upload
 - **Audio playback** — music metadata and album art extraction; HLS session transcoding for AAC, WMA, AIFF, and other non-native formats; direct in-browser playback for MP3, FLAC, WAV, OGG, and Opus
 - **Trash** — soft-delete with configurable expiry (default 30 days)
@@ -39,19 +38,18 @@ A self-hosted personal cloud storage application with file management, photo org
 
 ### Backend (`apps/server`)
 
-| Layer             | Technology                          |
-| ----------------- | ----------------------------------- |
-| Runtime           | Node.js 22 (ES Modules)             |
-| Framework         | Express 4                           |
-| Database          | MongoDB 7 via Mongoose              |
-| Auth              | JWT (httpOnly cookies), bcryptjs    |
-| File processing   | sharp, ffmpeg, canvas, heic-convert |
-| AI / ML           | TensorFlow.js (Node), face-api.js   |
-| Real-time         | Socket.io                           |
-| Email             | Nodemailer                          |
-| Push              | Expo Server SDK                     |
-| Schema validation | Zod                                 |
-| Logging           | Pino + pino-pretty                  |
+| Layer             | Technology                       |
+| ----------------- | -------------------------------- |
+| Runtime           | Node.js 22 (ES Modules)          |
+| Framework         | Express 4                        |
+| Database          | MongoDB 7 via Mongoose           |
+| Auth              | JWT (httpOnly cookies), bcryptjs |
+| File processing   | sharp, ffmpeg, heic-decode       |
+| Real-time         | Socket.io                        |
+| Email             | Nodemailer                       |
+| Push              | Expo Server SDK                  |
+| Schema validation | Zod                              |
+| Logging           | Pino + pino-pretty               |
 
 ### Infrastructure
 
@@ -87,7 +85,7 @@ cloud-drive/
 │       ├── models/           # Mongoose schemas
 │       ├── middleware/        # Auth, rate-limit, error handling
 │       ├── env/              # .env files (gitignored) + .example templates
-│       └── Dockerfile        # node:22-bookworm-slim with canvas/native libs
+│       └── Dockerfile        # node:22-bookworm-slim, runs without root
 ├── shared/
 │   ├── components/           # Shared React components (@shared-components)
 │   ├── constants/            # Shared constants (@shared-constants)
@@ -195,6 +193,26 @@ make logs-prod    # Tail logs
 > Set `SERVER_NAME` in `.env.prod` to your server's hostname (e.g. `raspberrypi.local`). This is used as the nginx `server_name`, the HTTP-to-HTTPS redirect target, and the self-signed certificate CN.
 >
 > For a trusted certificate, mount your cert/key into `/etc/nginx/ssl` via the volume section commented out in `docker-compose.prod.yml` and remove the `openssl` self-sign step from the web Dockerfile.
+
+#### Storage folder owner
+
+The server runs as user and group 1000, not as root, so everything in the folder at `NAS_HOST_PATH` has to belong to that user. Storage from an older version belongs to root. Change it once, while the server is stopped:
+
+```bash
+stat -c '%u:%g' <NAS_HOST_PATH>            # Shows the current owner
+sudo chown -R 1000:1000 <NAS_HOST_PATH>    # Changes everything in this folder
+```
+
+If the folder has to keep another owner, as on some network drives, set `STORAGE_UID` and `STORAGE_GID` in `.env.prod` to that owner instead. If the server cannot write to the folder, `/api/v1/health` answers with status 503 and `"problems": ["storage"]`, and the web container does not start.
+
+#### Replacing the encryption key
+
+`STORAGE_ENCRYPTION_KEY` protects each user's own key. Files are not encrypted again, so replacing it takes seconds, and they stay readable throughout.
+
+1. Back up the database and keep the old key together with that backup.
+2. In `apps/server/env/.env.production`, set `STORAGE_ENCRYPTION_KEY_PREVIOUS` to the old key and `STORAGE_ENCRYPTION_KEY` to a new one (`openssl rand -hex 32`). Run `make prod`.
+3. As an admin, call `POST /api/v1/admin/rotate-encryption-key`. The first run has to move all users; if it moves none, the two keys are swapped. Repeat until it reports `"usersRotated": 0` and no `failures`.
+4. Remove `STORAGE_ENCRYPTION_KEY_PREVIOUS` and run `make prod` again.
 
 ### Running environments side-by-side
 

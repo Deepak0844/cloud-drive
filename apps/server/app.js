@@ -19,10 +19,13 @@ import { HttpStatus } from "@shared-constants/constants";
 
 // Utils
 import CronUtils from "#utils/cronUtils.js";
+import { toClientError } from "#utils/errorUtils.js";
+import HealthUtils from "#utils/healthUtils.js";
 import logger from "#utils/logger.js";
 import ResponseUtils from "#utils/responseUtils.js";
 
 // Middlewares
+import asyncHandler from "#middlewares/asyncHandler.js";
 import sanitizeMongo from "#middlewares/sanitizeMongo.js";
 import { issueCsrfToken, verifyCsrf } from "#middlewares/csrf.js";
 
@@ -42,12 +45,15 @@ const __dirname = path.dirname(__filename);
 // Create Express app
 const app = express();
 
+// Resolve req.ip from X-Forwarded-For so rate limits apply per client, not per proxy
+app.set("trust proxy", Env.TRUST_PROXY_HOPS);
+
 // Base URL for API routes
 const baseUrl = "/api/v1";
 
 // Connect to MongoDB (skip during testing as tests handle their own connection)
 if (Env.NODE_ENV !== "test") {
-  connectToDatabase();
+  connectToDatabase().catch(() => process.exit(1)); // Docker starts the server again
 }
 
 // Security Middlewares
@@ -78,7 +84,7 @@ app.use(
       if (!origin || allowedOrigins.includes(origin)) {
         callback(null, true);
       } else {
-        callback(new Error(`CORS: Origin '${origin}' not allowed`));
+        callback(createError(HttpStatus.FORBIDDEN, `CORS: Origin '${origin}' not allowed`));
       }
     },
     credentials: true,
@@ -88,7 +94,9 @@ app.use(
 // Rate Limiting
 const limiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
-  max: Env.NODE_ENV === "production" ? 100 : 2000, // limit each IP to 2000 requests per windowMs in dev/test
+  max: 3000, // a photo grid alone needs one request per thumbnail
+  // Uploads have their own limiter below, and health checks must never be refused
+  skip: (req) => req.path.startsWith(`${baseUrl}/files/upload`) || req.path === `${baseUrl}/health`,
   standardHeaders: true, // Return rate limit info in `RateLimit-*` headers
   legacyHeaders: false, // Disable the `X-RateLimit-*` headers
   message: "Too many requests from this IP, please try again after 15 minutes",
@@ -113,6 +121,15 @@ const loginLimiter = rateLimit({
   message: "Too many login attempts from this IP, please try again after 15 minutes",
 });
 
+// Account creation and password resets send email and are common abuse targets
+const accountLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: Env.NODE_ENV === "production" ? 20 : 200,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: "Too many attempts from this IP, please try again after 15 minutes",
+});
+
 // view engine setup
 app.set("views", path.join(__dirname, "views"));
 app.set("view engine", "pug");
@@ -120,6 +137,10 @@ app.set("view engine", "pug");
 app.use(limiter); // Apply global limiter
 app.use(`${baseUrl}/files/upload`, uploadLimiter); // Apply upload-specific limiter
 app.use(`${baseUrl}/auth/login`, loginLimiter); // Apply login brute-force limiter
+app.use(
+  [`${baseUrl}/auth/register`, `${baseUrl}/auth/forgot-password`, `${baseUrl}/auth/reset-password`],
+  accountLimiter
+);
 
 // Logging Middleware (Pino)
 function logRequest(req, res, next) {
@@ -157,9 +178,16 @@ app.get("/", (req, res) => {
 });
 
 // Health check endpoint
-app.get(`${baseUrl}/health`, (req, res) => {
-  res.status(HttpStatus.OK).json({ status: "ok", message: "Server is healthy" });
-});
+app.get(
+  `${baseUrl}/health`,
+  asyncHandler(async (req, res) => {
+    const problems = await HealthUtils.findProblems();
+    if (problems.length > 0) {
+      return res.status(HttpStatus.SERVICE_UNAVAILABLE).json({ status: "error", problems });
+    }
+    return res.status(HttpStatus.OK).json({ status: "ok", message: "Server is healthy" });
+  })
+);
 
 // catch 404 and forward to error handler
 app.use((_req, _res, next) => {
@@ -168,16 +196,15 @@ app.use((_req, _res, next) => {
 
 // error handler
 app.use((err, req, res, _next) => {
-  const statusCode = err.status || err.statusCode || HttpStatus.INTERNAL_SERVER_ERROR;
-  const message = err.message || ErrorMessages.SERVER_ERROR;
-
-  // Log error
-  logger.error(`${statusCode} - ${message} - ${req.originalUrl} - ${req.method} - ${req.ip}`);
-  if (err.stack && Env.NODE_ENV !== "production") {
-    logger.error(err.stack);
+  const { status, message, errors } = toClientError(err);
+  const summary = `${status} - ${message} - ${req.originalUrl} - ${req.method} - ${req.ip}`;
+  if (status >= HttpStatus.INTERNAL_SERVER_ERROR) {
+    logger.error(summary, err);
+  } else {
+    logger.warn(summary);
   }
 
-  ResponseUtils.error(res, message, statusCode, err.errors || []);
+  ResponseUtils.error(res, message, status, errors);
 });
 
 export default app;

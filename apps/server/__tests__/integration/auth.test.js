@@ -1,8 +1,11 @@
 import { jest } from "@jest/globals";
-import request from "supertest";
+import request from "#test-helpers/request.helper.js";
 
 // App
 import app from "#app";
+
+// Config
+import Env from "#config/env.js";
 
 // Models
 import User from "#models/User.js";
@@ -131,6 +134,73 @@ describe("Auth API", () => {
     });
   });
 
+  describe("PUT /api/v1/auth/me", () => {
+    const update = (user, body) => request(app).put("/api/v1/auth/me").set(getAuthHeader(user)).send(body);
+
+    it("test_updateProfile_newEmailWithPassword_changesIt", async () => {
+      const user = await createTestUser();
+
+      const { body } = await update(user, { email: "new@example.com", currentPassword: "TestPass@123!" }).expect(200);
+
+      expect(body.data.email).toBe("new@example.com");
+    });
+
+    it.each([undefined, "WrongPass@123!"])(
+      "test_updateProfile_newEmailWithPassword_%s_isRefused",
+      async (currentPassword) => {
+        const user = await createTestUser();
+
+        const { body } = await update(user, { name: "New name", email: "new@example.com", currentPassword }).expect(
+          400
+        );
+
+        expect(body.errors[0].field).toBe("currentPassword");
+        expect(await User.findById(user._id)).toMatchObject({ email: user.email, name: user.name });
+      }
+    );
+
+    it("test_updateProfile_newEmail_informsOldAddressAndCancelsResetLink", async () => {
+      const user = await createTestUser({ notification_preferences: { security_alerts: false } });
+      const resetToken = user.getResetPasswordToken();
+      await user.save();
+      const sendEmail = jest.spyOn(EmailService, "sendTemplateEmail").mockResolvedValue();
+
+      await update(user, { email: "new@example.com", currentPassword: "TestPass@123!" }).expect(200);
+      const recipients = sendEmail.mock.calls.map(([mail]) => mail.email);
+      sendEmail.mockRestore();
+      await request(app)
+        .put("/api/v1/auth/reset-password")
+        .send({ token: resetToken, password: "OtherPass@123!" })
+        .expect(400);
+
+      expect(recipients).toEqual([user.email]);
+    });
+
+    it("test_updateProfile_manyWrongPasswords_blocksGuessingOnly", async () => {
+      const user = await createTestUser();
+      const guess = () => update(user, { email: "new@example.com", currentPassword: "WrongPass@123!" });
+      const environment = Env.NODE_ENV;
+      Env.NODE_ENV = "production"; // tests have a higher limit
+
+      for (let attempt = 0; attempt < 10; attempt++) {
+        await guess().expect(400);
+      }
+      const { body } = await guess().expect(429);
+      await update(user, { name: "New name" }).expect(200);
+      Env.NODE_ENV = environment;
+
+      expect(body.message).toContain("Too many attempts");
+    });
+
+    it("test_updateProfile_sameEmail_needsNoPassword", async () => {
+      const user = await createTestUser();
+
+      const { body } = await update(user, { name: "New name", email: user.email.toUpperCase() }).expect(200);
+
+      expect(body.data).toMatchObject({ name: "New name", email: user.email });
+    });
+  });
+
   describe("POST /api/v1/auth/logout", () => {
     it("should logout successfully", async () => {
       const user = await createTestUser();
@@ -181,7 +251,7 @@ describe("Auth API", () => {
       expect(response.body.success).toBe(true);
       expect(sendEmailSpy).toHaveBeenCalled();
 
-      const updatedUser = await User.findOne({ email: user.email });
+      const updatedUser = await User.findOne({ email: user.email }).select("+resetPasswordToken");
       expect(updatedUser.resetPasswordToken).toBeDefined();
     });
 

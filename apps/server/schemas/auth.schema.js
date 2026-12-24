@@ -38,6 +38,7 @@ export const updateProfileSchema = z.object({
   body: z.object({
     name: z.string().min(2, "Name must be at least 2 characters").optional(),
     email: z.string().email("Invalid email address").optional(),
+    currentPassword: z.string().optional(), // needed for a new email address
     notification_preferences: z
       .object({
         email_notifications: z.boolean().optional(),

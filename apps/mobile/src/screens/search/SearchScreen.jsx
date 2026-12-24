@@ -4,7 +4,10 @@ import { Search, SlidersHorizontal, X } from "lucide-react-native";
 import { useSelector } from "react-redux";
 
 // Rtk
-import { useGetFilesQuery } from "@api/fileApi";
+import { useGetFilesInfiniteQuery } from "@api/fileApi";
+
+// Hooks
+import { usePagedList } from "@hooks/usePagedList";
 
 // Theme
 import { useTheme } from "@theme/useTheme";
@@ -53,32 +56,27 @@ export default function SearchScreen({ navigation = {} }) {
   const [debouncedTerm, setDebouncedTerm] = useState("");
   const [filters, setFilters] = useState({});
   const [panelOpen, setPanelOpen] = useState(false);
-  const [page, setPage] = useState(1);
 
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedTerm(searchTerm), 400);
     return () => clearTimeout(timer);
   }, [searchTerm]);
 
-  // Reset paging whenever the query changes.
-  useEffect(() => {
-    setPage(1);
-  }, [debouncedTerm, filters]);
-
   const queryParams = useMemo(() => {
     const { datePreset: _datePreset, ...serverFilters } = filters;
-    return { search: debouncedTerm, recursive: true, pg: page, ...serverFilters };
-  }, [debouncedTerm, filters, page]);
+    return { search: debouncedTerm, recursive: true, ...serverFilters };
+  }, [debouncedTerm, filters]);
 
   const hasFilters = Object.keys(filters).length > 0;
   const isIdle = debouncedTerm.length < 2 && !hasFilters;
 
-  const { data, isLoading, isFetching } = useGetFilesQuery(queryParams, { skip: isIdle || !isOnline });
+  const searchQuery = useGetFilesInfiniteQuery(queryParams, { skip: isIdle || !isOnline });
+  const { data, isLoading, isFetching, isFetchingNextPage } = searchQuery;
+  const { items, loadMore } = usePagedList(searchQuery);
 
-  const showSpinner = !isIdle && isOnline && (isLoading || (isFetching && page === 1));
+  const showSpinner = !isIdle && isOnline && (isLoading || (isFetching && !isFetchingNextPage));
   const chips = activeFilterChips(filters);
-  const total = data?.pagination?.total;
-  const hasNext = data?.pagination?.hasNext;
+  const total = data?.pages[0]?.pagination?.total;
 
   function removeFilter(key) {
     setFilters((prev) => {
@@ -90,12 +88,6 @@ export default function SearchScreen({ navigation = {} }) {
       }
       return next;
     });
-  }
-
-  function handleEndReached() {
-    if (hasNext && !isFetching) {
-      setPage((prev) => prev + 1);
-    }
   }
 
   return (
@@ -172,7 +164,7 @@ export default function SearchScreen({ navigation = {} }) {
 
       <Skeleton loading={showSpinner}>
         <FlatList
-          data={isIdle ? [] : (data?.items ?? [])}
+          data={isIdle ? [] : items}
           keyExtractor={(item) => item.id}
           renderItem={({ item }) => (
             <FileListItem
@@ -181,7 +173,7 @@ export default function SearchScreen({ navigation = {} }) {
               onLongPress={() => {}}
             />
           )}
-          onEndReached={handleEndReached}
+          onEndReached={loadMore}
           onEndReachedThreshold={0.4}
           ItemSeparatorComponent={() => <View className="h-px bg-border mx-4" />}
           ListEmptyComponent={

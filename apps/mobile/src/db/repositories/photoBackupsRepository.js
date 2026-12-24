@@ -1,10 +1,46 @@
-import { eq } from "drizzle-orm";
+import { and, eq, inArray, like, ne, notInArray } from "drizzle-orm";
 
 import { db } from "@db/client";
-import { photoBackups } from "@db/schema/schema";
+import { photoBackups, transfers } from "@db/schema/schema";
 
-async function upsertAsset(asset) {
-  await db.insert(photoBackups).values(asset).onConflictDoUpdate({ target: photoBackups.assetId, set: asset });
+// Lib
+import { PHOTO_TRANSFER_PREFIX } from "@lib/photoTransfers";
+
+/** Adds assets that are not known yet and leaves existing ones as they are. */
+function insertMissing(assets) {
+  return db.insert(photoBackups).values(assets).onConflictDoNothing();
+}
+
+/** @returns {Promise<Set<string>>} ids of all assets already queued or backed up */
+async function getKnownAssetIds() {
+  const rows = await db.select({ assetId: photoBackups.assetId }).from(photoBackups);
+  return new Set(rows.map((row) => row.assetId));
+}
+
+/**
+ * Brings the backup list in line with the transfers table: the native engine can finish an upload
+ * while the app is closed, and older versions queued photos under ids that cannot be uploaded on iOS.
+ * An asset without a usable transfer is forgotten here, so the next scan queues it again.
+ */
+async function reconcileWithTransfers() {
+  const finished = db.select({ id: transfers.fileId }).from(transfers).where(eq(transfers.status, "complete"));
+  await db
+    .update(photoBackups)
+    .set({ status: "backed_up", backedUpAt: new Date().toISOString() })
+    .where(and(ne(photoBackups.status, "backed_up"), inArray(photoBackups.assetId, finished)));
+
+  const assetIds = db.select({ id: photoBackups.assetId }).from(photoBackups);
+  await db
+    .delete(transfers)
+    .where(and(inArray(transfers.id, assetIds), notInArray(transfers.status, ["active", "complete"])));
+
+  const queued = db
+    .select({ id: transfers.fileId })
+    .from(transfers)
+    .where(like(transfers.id, `${PHOTO_TRANSFER_PREFIX}%`));
+  await db
+    .delete(photoBackups)
+    .where(and(ne(photoBackups.status, "backed_up"), notInArray(photoBackups.assetId, queued)));
 }
 
 function getPendingAssets() {
@@ -18,19 +54,12 @@ function markBackedUp(assetId, cloudFileId) {
     .where(eq(photoBackups.assetId, assetId));
 }
 
-function markFailed(assetId) {
-  return db.update(photoBackups).set({ status: "failed" }).where(eq(photoBackups.assetId, assetId));
-}
-
-async function isAlreadyBacked(assetId) {
-  const rows = await db.select().from(photoBackups).where(eq(photoBackups.assetId, assetId));
-  return rows.length > 0 && rows[0].status === "backed_up";
-}
-
-function clearAll() {
-  return db.delete(photoBackups);
-}
-
-const photoBackupsRepository = { upsertAsset, getPendingAssets, markBackedUp, markFailed, isAlreadyBacked, clearAll };
+const photoBackupsRepository = {
+  insertMissing,
+  getKnownAssetIds,
+  reconcileWithTransfers,
+  getPendingAssets,
+  markBackedUp,
+};
 
 export default photoBackupsRepository;

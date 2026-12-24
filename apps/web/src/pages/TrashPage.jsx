@@ -7,10 +7,13 @@ import { motion } from "framer-motion";
 // Services (RTK Query hooks)
 import {
   useEmptyTrashMutation,
-  useGetTrashItemsQuery,
+  useGetTrashItemsInfiniteQuery,
   usePermanentlyDeleteItemsMutation,
   useRestoreItemsMutation,
 } from "@services/api/trashApi";
+
+// Utils
+import { PagingUtils } from "@shared-utils/utils";
 
 // Constants
 import { ItemTypes } from "@shared-constants/constants";
@@ -42,7 +45,7 @@ function TrashView() {
 
   // Custom & shared hooks
   const { clearSelection, isSelected, selectedItems, toggleSelect } = useSelectableItems();
-  const { advancedFilters, debouncedSearch, page, pageSize, setPage, updateParams } = useListPageParams();
+  const { advancedFilters, debouncedSearch, pageSize, updateParams } = useListPageParams();
 
   // RTK Query hooks
   const [emptyTrash, { isLoading: isEmptying }] = useEmptyTrashMutation();
@@ -53,25 +56,20 @@ function TrashView() {
     data: trashData,
     isLoading,
     isFetching,
-  } = useGetTrashItemsQuery({
+    hasNextPage,
+    fetchNextPage,
+  } = useGetTrashItemsInfiniteQuery({
     search: debouncedSearch || undefined,
-    pg: page,
     ps: pageSize,
     ...advancedFilters,
   });
 
   // Derived / computed variables
-  const paginationData = trashData?.pagination || {};
-  const folders = trashData?.folders || [];
-  const files = trashData?.files || [];
+  // Every page repeats the full folder list; flattenPages keeps each folder once
+  const folders = PagingUtils.flattenPages(trashData, "folders");
+  const files = PagingUtils.flattenPages(trashData, "files");
 
-  const { loaderRef } = useInfinitePaging({
-    hasNext: paginationData?.hasNext || false,
-    isLoading: isFetching,
-    page,
-    setPage,
-    updateParams,
-  });
+  const { loaderRef } = useInfinitePaging({ hasNextPage, isFetching, fetchNextPage });
 
   useOutsideClickClear({ clearSelection });
 
@@ -243,7 +241,7 @@ function TrashView() {
                 <Loader size={20} />
                 <span className="text-label-tertiary text-xs font-medium">Loading more items...</span>
               </>
-            ) : paginationData?.hasNext ? (
+            ) : hasNextPage ? (
               <span className="text-label-tertiary text-xs italic opacity-60">Scroll for more</span>
             ) : (
               <span className="text-label-tertiary text-xs italic opacity-40">No more items in trash</span>

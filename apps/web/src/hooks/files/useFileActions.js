@@ -23,6 +23,7 @@ import { ApiBasePath, FileServiceUrls, BulkServiceUrls, ROOT_FOLDER_ID } from "@
 
 // Utils
 import { FileUtils } from "@shared-utils/utils";
+import { ensureCsrfToken } from "@utils/csrfUtils";
 
 export function useFileActions({ folders, clearSelection }) {
   // Dialog states
@@ -173,7 +174,7 @@ export function useFileActions({ folders, clearSelection }) {
     toast.success("Download started", { id: "downloading" });
   }
 
-  function handleBulkDownload(itemsToDownload) {
+  async function handleBulkDownload(itemsToDownload) {
     if (!itemsToDownload || itemsToDownload.length === 0) return;
     const fileItems = itemsToDownload.filter((i) => i.type === ItemTypes.FILE);
     if (fileItems.length === 0) {
@@ -187,7 +188,7 @@ export function useFileActions({ folders, clearSelection }) {
 
       // Use triggerPostDownload to support streaming for heavy ZIP files
       // This bypasses RTK Query/Axios to allow the browser to handle the stream directly.
-      FileUtils.triggerPostDownload(url, payload);
+      FileUtils.triggerPostDownload(url, payload, await ensureCsrfToken());
 
       toast.success("Preparing your download...");
       clearSelection();

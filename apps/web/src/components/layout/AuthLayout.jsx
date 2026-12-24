@@ -1,9 +1,14 @@
 // React core & third-party libraries
-import React from "react";
-import { Outlet } from "react-router-dom";
+import React, { Suspense } from "react";
+import { Outlet, useLocation } from "react-router-dom";
 import { motion } from "framer-motion";
 
+// Components
+import PageLoader from "@components/common/PageLoader";
+
 function AuthLayout() {
+  const { pathname } = useLocation();
+
   return (
     <div className="auth-page-layout">
       <motion.div
@@ -18,7 +23,9 @@ function AuthLayout() {
         <h1 className="text-4xl font-black text-gradient-primary tracking-tight">Cloud Drive</h1>
       </motion.div>
 
-      <Outlet />
+      <Suspense key={pathname} fallback={<PageLoader />}>
+        <Outlet />
+      </Suspense>
     </div>
   );
 }

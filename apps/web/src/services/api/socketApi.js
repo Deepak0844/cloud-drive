@@ -1,5 +1,6 @@
 // Utils
 import { toast } from "sonner";
+import { ThrottleUtils } from "@shared-utils/utils";
 import SocketClient from "@services/socketClient";
 
 // Constants
@@ -8,6 +9,9 @@ import { TIMEOUTS } from "@shared-constants/constants";
 
 // Services
 import api from "./api";
+
+// A phone backing up photos sends an event per file, and each one reloads every loaded page
+const THROTTLED_EVENTS = new Set(["QUOTA_UPDATE", "FILE_CHANGE", "ITEM_BULK_CHANGE"]);
 
 // ---------------------------------------------------------------------------
 // Socket Event Mapping
@@ -44,10 +48,12 @@ const subscribeToSocketEventsQuery = () => ({
     }
 
     const handlers = {};
+    const invalidate = (tags) => dispatch(api.util.invalidateTags(tags));
+    const invalidateThrottled = ThrottleUtils.batchCalls(invalidate, TIMEOUTS.LIVE_REFRESH_MS);
 
     for (const [event, tags] of Object.entries(EVENT_TAG_MAP)) {
       handlers[event] = (data) => {
-        dispatch(api.util.invalidateTags(tags));
+        (THROTTLED_EVENTS.has(event) ? invalidateThrottled : invalidate)(tags);
 
         // Display UI Toast for dedicated notification events
         if (event === "notification" && data) {
@@ -63,7 +69,7 @@ const subscribeToSocketEventsQuery = () => ({
 
     // Invalidate all socket-tracked tags on reconnect to catch any events missed during the gap
     const allTags = [...new Set(Object.values(EVENT_TAG_MAP).flat())];
-    const onReconnect = () => dispatch(api.util.invalidateTags(allTags));
+    const onReconnect = () => invalidate(allTags);
     socket.on("reconnect", onReconnect);
 
     // Wait until this cache entry is removed (component unmount)

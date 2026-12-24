@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from "react";
+import React, { useState } from "react";
 import { View, FlatList, Pressable } from "react-native";
 import { Folder, ChevronLeft, ChevronRight, House } from "lucide-react-native";
 
@@ -12,12 +12,6 @@ import { useTheme } from "@theme/useTheme";
 import Text from "@components/ui/text/Text";
 import IconButton from "@components/ui/icon-button/IconButton";
 import Button, { ButtonSpinner, ButtonText } from "@components/ui/button/Button";
-
-function parentIdOf(folder) {
-  const parent = folder.parentId ?? folder.parent ?? null;
-  if (!parent) return null;
-  return String(parent._id ?? parent);
-}
 
 /**
  * Destination picker content for move/copy. Drills down the folder tree from
@@ -39,31 +33,14 @@ export default function FolderPickerSheet({
   isLoading = false,
 }) {
   const { colors } = useTheme();
-  const { data } = useGetFoldersQuery();
   // Path of {id, name} from root down to the current level; empty = root.
   const [path, setPath] = useState([]);
 
-  const allFolders = useMemo(() => data?.items ?? [], [data]);
-
-  // Exclude the moved folder's whole subtree so a folder can't be moved into itself.
-  const blockedIds = useMemo(() => {
-    const blocked = new Set(excludedIds.map(String));
-    let grew = true;
-    while (grew) {
-      grew = false;
-      for (const f of allFolders) {
-        const pid = parentIdOf(f);
-        if (pid && blocked.has(pid) && !blocked.has(f.id)) {
-          blocked.add(f.id);
-          grew = true;
-        }
-      }
-    }
-    return blocked;
-  }, [allFolders, excludedIds]);
-
   const currentId = path.length > 0 ? path[path.length - 1].id : null;
-  const children = allFolders.filter((f) => parentIdOf(f) === currentId && !blockedIds.has(f.id));
+  // currentData, not data: while a level loads, data still holds the previous level's folders
+  const { currentData, isFetching } = useGetFoldersQuery(currentId ? { parentId: currentId } : {});
+  // An excluded folder cannot be entered, so nothing below it can be reached either
+  const children = (currentData?.items ?? []).filter((folder) => !excludedIds.includes(folder.id));
 
   return (
     <View className="p-4 gap-3 max-h-[420px]">
@@ -102,7 +79,7 @@ export default function FolderPickerSheet({
         )}
         ListEmptyComponent={
           <Text size="xs" className="text-secondary text-center py-4">
-            No subfolders
+            {isFetching ? "Loading folders…" : "No subfolders"}
           </Text>
         }
       />

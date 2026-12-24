@@ -164,15 +164,15 @@ fileSchema.virtual("stream_url").get(function () {
 
 // Indexes
 // ── Compound indexes (high-priority — cover the most common query shapes) ──────
-// Almost every query filters on { user, is_deleted } — these two fields together
-// are the single most important compound index on this collection.
-fileSchema.index({ user: 1, is_deleted: 1 });
+// Almost every query filters on { user, is_deleted }; the indexes that start with them serve it too.
 // File listing inside a folder (the default "browse" view)
 fileSchema.index({ user: 1, folder: 1, is_deleted: 1 });
 // Favorites listing sorted by when the file was favorited
 fileSchema.index({ user: 1, is_favorite: 1, favorited_at: -1 });
 // Recent-files endpoint sorts by last_opened_at scoped to a user
-fileSchema.index({ user: 1, last_opened_at: -1 });
+fileSchema.index({ user: 1, is_deleted: 1, last_opened_at: -1, _id: -1 });
+// Photos, and file lists limited to one category, newest first
+fileSchema.index({ user: 1, is_deleted: 1, category: 1, createdAt: -1, _id: -1 });
 // Name search ($regex) — scoping to user first reduces the scan range significantly
 fileSchema.index({ user: 1, name: 1 });
 // ── Single-field indexes (secondary lookups & filters) ──────────────────────────

@@ -1,6 +1,3 @@
-// Native modules
-import crypto from "crypto";
-
 // Services
 import AuthService from "#services/authService.js";
 
@@ -41,17 +38,16 @@ export const login = asyncHandler(async (req, res) => {
  * @route   POST /api/v1/auth/logout
  * @access  Public (access token may be expired)
  */
-export const logout = (req, res) => {
+export const logout = asyncHandler(async (req, res) => {
   const plainRefreshToken = req.cookies?.[REFRESH_COOKIE_NAME] ?? req.headers[REFRESH_TOKEN_HEADER];
   AuthService.clearAuthCookie(res);
 
   if (plainRefreshToken) {
-    const hash = crypto.createHash("sha256").update(plainRefreshToken).digest("hex");
-    AuthService.clearRefreshTokenByHash(hash);
+    await AuthService.revokeRefreshToken(plainRefreshToken);
   }
 
   return ResponseUtils.success(res, {}, HttpStatus.OK, { message: SuccessMessages.LOGOUT_SUCCESS });
-};
+});
 
 /**
  * @desc    Refresh access token using refresh token cookie
@@ -60,8 +56,8 @@ export const logout = (req, res) => {
  */
 export const refreshToken = asyncHandler(async (req, res) => {
   const token = req.cookies?.[REFRESH_COOKIE_NAME] ?? req.headers[REFRESH_TOKEN_HEADER];
-  const user = await AuthService.refreshAccessToken(token);
-  return sendTokenResponse(user, HttpStatus.OK, req, res, SuccessMessages.LOGIN_SUCCESS);
+  const { user, refreshToken: nextToken } = await AuthService.refreshAccessToken(token);
+  return sendTokenResponse(user, HttpStatus.OK, req, res, SuccessMessages.LOGIN_SUCCESS, nextToken);
 });
 
 /**
@@ -81,6 +77,6 @@ export const getMe = asyncHandler(async (req, res) => {
  */
 export const updateProfile = asyncHandler(async (req, res) => {
   const update = AuthService.buildProfileUpdate(req.body);
-  const user = await AuthService.updateProfile(req.user.id, update);
+  const user = await AuthService.updateProfile(req.user, update, req.body.currentPassword);
   return ResponseUtils.success(res, user, HttpStatus.OK, SuccessMessages.PROFILE_UPDATED);
 });

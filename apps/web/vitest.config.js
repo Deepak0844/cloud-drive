@@ -1,0 +1,13 @@
+import { mergeConfig, defineConfig } from "vitest/config";
+
+import viteConfig from "./vite.config.js";
+
+export default mergeConfig(
+  viteConfig,
+  defineConfig({
+    test: {
+      environment: "happy-dom",
+      include: ["__tests__/**/*.test.{js,jsx}"],
+    },
+  })
+);
