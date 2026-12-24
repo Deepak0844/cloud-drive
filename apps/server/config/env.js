@@ -44,6 +44,9 @@ const envSchema = z.object({
   TRASH_EXPIRY_DAYS: z.string().transform(Number).default("30"),
   CLEANUP_INTERVAL_HOURS: z.string().transform(Number).default("1"),
   TEMP_UPLOAD_EXPIRY_HOURS: z.string().transform(Number).default("24"),
+  // Number of reverse proxies in front of the server. Must match reality: too high lets clients fake
+  // their IP address, too low makes every client share the proxy's.
+  TRUST_PROXY_HOPS: z.coerce.number().int().min(0).default(0),
   ALLOWED_ORIGINS: z.string().optional(), // Comma-separated list of allowed CORS origins
 });
 

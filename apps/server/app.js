@@ -42,6 +42,9 @@ const __dirname = path.dirname(__filename);
 // Create Express app
 const app = express();
 
+// Resolve req.ip from X-Forwarded-For so rate limits apply per client, not per proxy
+app.set("trust proxy", Env.TRUST_PROXY_HOPS);
+
 // Base URL for API routes
 const baseUrl = "/api/v1";
 
@@ -88,7 +91,9 @@ app.use(
 // Rate Limiting
 const limiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
-  max: Env.NODE_ENV === "production" ? 100 : 2000, // limit each IP to 2000 requests per windowMs in dev/test
+  max: 3000, // a photo grid alone needs one request per thumbnail
+  // Uploads have their own limiter below, and health checks must never be refused
+  skip: (req) => req.path.startsWith(`${baseUrl}/files/upload`) || req.path === `${baseUrl}/health`,
   standardHeaders: true, // Return rate limit info in `RateLimit-*` headers
   legacyHeaders: false, // Disable the `X-RateLimit-*` headers
   message: "Too many requests from this IP, please try again after 15 minutes",
@@ -113,6 +118,15 @@ const loginLimiter = rateLimit({
   message: "Too many login attempts from this IP, please try again after 15 minutes",
 });
 
+// Account creation and password resets send email and are common abuse targets
+const accountLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: Env.NODE_ENV === "production" ? 20 : 200,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: "Too many attempts from this IP, please try again after 15 minutes",
+});
+
 // view engine setup
 app.set("views", path.join(__dirname, "views"));
 app.set("view engine", "pug");
@@ -120,6 +134,10 @@ app.set("view engine", "pug");
 app.use(limiter); // Apply global limiter
 app.use(`${baseUrl}/files/upload`, uploadLimiter); // Apply upload-specific limiter
 app.use(`${baseUrl}/auth/login`, loginLimiter); // Apply login brute-force limiter
+app.use(
+  [`${baseUrl}/auth/register`, `${baseUrl}/auth/forgot-password`, `${baseUrl}/auth/reset-password`],
+  accountLimiter
+);
 
 // Logging Middleware (Pino)
 function logRequest(req, res, next) {

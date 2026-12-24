@@ -13,6 +13,7 @@ services:
     environment:
       - NODE_ENV=production
       - NAS_STORAGE_PATH=/storage
+      - TRUST_PROXY_HOPS=1 # nginx
     volumes:
       # :? guard — Docker Compose fails fast with a clear error if this is unset
       # rather than silently mounting the host root filesystem (/) into the container.
