@@ -101,7 +101,7 @@ function ForgotPasswordForm({
         name="email"
         render={({ field: { onChange, onBlur, value } }) => (
           <View className="gap-1 mb-6">
-            <Text size="sm" bold className="text-secondary uppercase tracking-widest">
+            <Text size="sm" bold className="text-white/60 uppercase tracking-widest">
               Email address
             </Text>
             <Input isInvalid={!!errors.email} className="rounded-xl">

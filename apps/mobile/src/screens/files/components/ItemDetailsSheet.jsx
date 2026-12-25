@@ -58,12 +58,7 @@ export function ItemDetails({ item, onTagsChange = () => {} }) {
   const Icon = isFolder ? Folder : File;
 
   return (
-    <ScrollView
-      className="flex-shrink"
-      contentContainerClassName="px-4 pb-4"
-      keyboardShouldPersistTaps="handled"
-      automaticallyAdjustKeyboardInsets
-    >
+    <ScrollView className="flex-shrink" contentContainerClassName="px-4 pb-4" keyboardShouldPersistTaps="handled">
       <View className="flex-row items-center gap-3 pb-4">
         <View className="w-10 h-10 rounded-xl bg-primary/10 items-center justify-center">
           <Icon size={20} color={colors.primary.DEFAULT} />

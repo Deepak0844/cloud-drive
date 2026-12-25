@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { View, Pressable, SectionList } from "react-native";
+import { Keyboard, View, Pressable, SectionList } from "react-native";
 import { SlidersHorizontal, X } from "lucide-react-native";
 import { useSelector } from "react-redux";
 
@@ -9,6 +9,7 @@ import { useGetFoldersQuery } from "@api/folderApi";
 
 // Hooks
 import { usePagedList } from "@hooks/usePagedList";
+import { usePullToRefresh } from "@hooks/usePullToRefresh";
 
 // Utils
 import { DateUtils, NumberUtils } from "@shared-utils/utils";
@@ -75,9 +76,12 @@ export default function SearchScreen({ navigation = {} }) {
   const { datePreset: _datePreset, ...serverFilters } = filters;
   const filesQuery = useGetFilesInfiniteQuery({ search: searchTerm, recursive: true, ...serverFilters }, { skip });
   // currentData: `data` still holds the results of the previous search until the new ones arrive
-  const { items: files, isRefreshing, loadMore } = usePagedList({ ...filesQuery, data: filesQuery.currentData });
+  const { items: files, loadMore } = usePagedList({ ...filesQuery, data: filesQuery.currentData });
   // The server returns every matching folder at once; only the files are paged
   const foldersQuery = useGetFoldersQuery({ search: searchTerm, tag: filters.tag }, { skip });
+  const { isRefreshing, onRefresh } = usePullToRefresh(() =>
+    Promise.all([filesQuery.refetch(), foldersQuery.refetch()])
+  );
   const folders = filterFolders(foldersQuery.currentData?.items ?? [], filters);
 
   const isLoading = [filesQuery, foldersQuery].some(({ currentData, isFetching }) => isFetching && !currentData);
@@ -94,6 +98,11 @@ export default function SearchScreen({ navigation = {} }) {
   let emptyMessage = searchTerm ? `No results for "${searchTerm}"` : "No matching files or folders";
   if (isError) emptyMessage = "The search failed. Pull down to try again.";
 
+  function togglePanel() {
+    Keyboard.dismiss(); // it would cover the lower half of the panel
+    setPanelOpen((prev) => !prev);
+  }
+
   function removeFilter(key) {
     setFilters((prev) => {
       const next = { ...prev };
@@ -104,11 +113,6 @@ export default function SearchScreen({ navigation = {} }) {
       }
       return next;
     });
-  }
-
-  function handleRefresh() {
-    filesQuery.refetch();
-    foldersQuery.refetch();
   }
 
   function renderItem({ item }) {
@@ -141,7 +145,7 @@ export default function SearchScreen({ navigation = {} }) {
       <View className="px-4 py-2 flex-row items-center gap-2">
         <SearchField className="flex-1" placeholder="Search files and folders..." onSearch={setSearchTerm} />
         <Pressable
-          onPress={() => setPanelOpen((prev) => !prev)}
+          onPress={togglePanel}
           accessibilityRole="button"
           accessibilityLabel="Filters"
           accessibilityState={{ expanded: panelOpen }}
@@ -208,7 +212,7 @@ export default function SearchScreen({ navigation = {} }) {
           renderSectionHeader={({ section }) => <SectionHeader title={section.title} />}
           ItemSeparatorComponent={() => <View className="h-2" />}
           refreshing={isRefreshing}
-          onRefresh={skip ? undefined : handleRefresh}
+          onRefresh={skip ? undefined : onRefresh}
           onEndReached={skip ? undefined : loadMore}
           onEndReachedThreshold={0.4}
           contentContainerClassName="pb-4"

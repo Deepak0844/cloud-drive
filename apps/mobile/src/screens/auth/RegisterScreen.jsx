@@ -150,7 +150,7 @@ function RegisterForm({
         name="name"
         render={({ field: { onChange, onBlur, value } }) => (
           <View className="gap-1 mb-4">
-            <Text size="sm" bold className="text-secondary uppercase tracking-widest">
+            <Text size="sm" bold className="text-white/60 uppercase tracking-widest">
               Full name
             </Text>
             <Input isInvalid={!!errors.name} className="rounded-xl">
@@ -180,7 +180,7 @@ function RegisterForm({
         name="email"
         render={({ field: { onChange, onBlur, value } }) => (
           <View className="gap-1 mb-4">
-            <Text size="sm" bold className="text-secondary uppercase tracking-widest">
+            <Text size="sm" bold className="text-white/60 uppercase tracking-widest">
               Email address
             </Text>
             <Input isInvalid={!!errors.email} className="rounded-xl">
@@ -212,7 +212,7 @@ function RegisterForm({
         name="password"
         render={({ field: { onChange, onBlur, value } }) => (
           <View className="gap-1 mb-4">
-            <Text size="sm" bold className="text-secondary uppercase tracking-widest">
+            <Text size="sm" bold className="text-white/60 uppercase tracking-widest">
               Password
             </Text>
             <Input isInvalid={!!errors.password} className="rounded-xl">
@@ -246,7 +246,7 @@ function RegisterForm({
           const isMatch = value.length > 0 && value === passwordValue;
           return (
             <View className="gap-1 mb-1">
-              <Text size="sm" bold className="text-secondary uppercase tracking-widest">
+              <Text size="sm" bold className="text-white/60 uppercase tracking-widest">
                 Confirm password
               </Text>
               <Input isInvalid={!!errors.confirmPassword} className="rounded-xl">
@@ -271,7 +271,7 @@ function RegisterForm({
         }}
       />
 
-      <Text size="xs" className="text-secondary leading-5 mt-2 mb-6">
+      <Text size="xs" className="text-white/60 leading-5 mt-2 mb-6">
         By creating an account you agree to our{" "}
         <Text size="xs" className="text-primary">
           Terms of Service

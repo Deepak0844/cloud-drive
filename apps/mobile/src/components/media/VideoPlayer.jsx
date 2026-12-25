@@ -1,5 +1,5 @@
 import React, { useRef, useState } from "react";
-import { View, Pressable, ActivityIndicator, Alert, StyleSheet } from "react-native";
+import { View, Platform, Pressable, ActivityIndicator, Alert, StyleSheet } from "react-native";
 import { useEvent, useEventListener } from "expo";
 import { VideoView, isPictureInPictureSupported, useVideoPlayer } from "expo-video";
 import { GestureDetector } from "react-native-gesture-handler";
@@ -36,6 +36,7 @@ export default function VideoPlayer({ uri = "", onPrevious = null, onNext = null
   const { swipe, swipeStyle } = useSiblingSwipe({ onPrevious, onNext });
   const videoViewRef = useRef(null);
   const [isSpeedListOpen, setIsSpeedListOpen] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
   // Read once: a renewed token would otherwise count as a new source and start the video again
   const [source] = useState(() => ({ uri, headers: TokenStorage.getAuthHeaders() }));
 
@@ -104,7 +105,10 @@ export default function VideoPlayer({ uri = "", onPrevious = null, onNext = null
             player={player}
             style={StyleSheet.absoluteFill}
             contentFit="contain"
-            nativeControls={false}
+            // The full screen of iOS has no other button to close it. Android always shows its own
+            nativeControls={Platform.OS === "ios" && isFullscreen}
+            onFullscreenEnter={() => setIsFullscreen(true)}
+            onFullscreenExit={() => setIsFullscreen(false)}
             allowsPictureInPicture
           />
           {status === "loading" ? (
