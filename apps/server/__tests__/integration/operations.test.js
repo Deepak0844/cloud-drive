@@ -200,26 +200,37 @@ describe("Operations", () => {
   });
 
   it("test_shutDown_databaseHangs_exitsAnyway", async () => {
-    const database = await MongoMemoryServer.create();
+    const database = await MongoMemoryServer.create({
+      instance: { args: ["--setParameter", "enableTestCommands=1"] },
+    });
     const { pid } = database.instanceInfo.instance.mongodProcess;
-    // In development running requests are cut at once, so this takes 5 seconds and not 25
+    const connection = await mongoose.createConnection(database.getUri()).asPromise();
+    const admin = connection.db.admin();
+    const { count } = await admin.command({
+      configureFailPoint: "failCommand",
+      mode: "alwaysOn",
+      data: { failCommands: ["find"], blockConnection: true, blockTimeMS: 60000 },
+    });
     const { child, exited, url, readOutput } = await startServer({
-      MONGODB_URI: database.getUri(),
+      // The login keeps the only connection busy. With an idle one left, the server can stop although the database hangs.
+      MONGODB_URI: `${database.getUri()}?maxPoolSize=1`,
+      // In development running requests are cut at once, so this takes 5 seconds and not 25
       NODE_ENV: "development",
     });
     await waitFor(() => isHealthy(url));
 
-    process.kill(pid, "SIGSTOP");
     const login = fetch(`${url}/api/v1/auth/login`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ email: "stop@example.com", password: "TestPass@123!" }),
     }).catch(() => null);
-    await waitFor(() => readOutput().includes("POST /api/v1/auth/login"));
+    await admin.command({ waitForFailPoint: "failCommand", timesEntered: count + 1, maxTimeMS: 20000 });
+    process.kill(pid, "SIGSTOP");
     child.kill("SIGTERM");
     const result = await exited;
     process.kill(pid, "SIGCONT");
     await login;
+    await connection.close();
     await database.stop();
 
     expect(result).toEqual([1, null]);
