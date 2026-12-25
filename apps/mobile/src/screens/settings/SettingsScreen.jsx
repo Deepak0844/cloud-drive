@@ -8,7 +8,7 @@ import { setColorMode } from "@redux-slices/themeSlice";
 import { ErrorActions } from "@redux-slices/errorSlice";
 
 // Rtk
-import { useGetMeQuery, useLogoutMutation } from "@api/authApi";
+import { authApi, useGetMeQuery, useLogoutMutation, useUpdateProfileMutation } from "@api/authApi";
 import { useGetQuotaUsageQuery } from "@api/quotaApi";
 
 // Utils
@@ -18,6 +18,7 @@ import { NumberUtils } from "@shared-utils/utils";
 import { useBiometric } from "@hooks/useBiometric";
 import { useOfflineFiles } from "@hooks/useOfflineFiles";
 import { usePhotoBackup } from "@hooks/usePhotoBackup";
+import { usePullToRefresh } from "@hooks/usePullToRefresh";
 
 // Db
 import itemsRepository from "@db/repositories/itemsRepository";
@@ -75,15 +76,34 @@ const COLOR_MODES = [
   { label: "System", value: "system", Icon: Monitor },
 ];
 
+const NOTIFICATION_SETTINGS = [
+  {
+    name: "email_notifications",
+    label: "Email Notifications",
+    description: "Receive updates about file sharing and system alerts",
+  },
+  {
+    name: "storage_alerts",
+    label: "Storage Alerts",
+    description: "Get notified when your drive usage exceeds 80%",
+  },
+  {
+    name: "security_alerts",
+    label: "Security Alerts",
+    description: "Receive alerts about new sign-ins and password changes",
+  },
+];
+
 export default function SettingsScreen({ navigation = {} }) {
   const dispatch = useDispatch();
   const { colors } = useTheme();
   const colorMode = useSelector((s) => s.theme.colorMode);
 
   // Auth
-  const { data: me, isFetching: fetchingMe, refetch: refetchMe } = useGetMeQuery();
+  const { data: me, refetch: refetchMe } = useGetMeQuery();
   const [logout, { isLoading: loggingOut }] = useLogoutMutation();
-  const { data: quota, isFetching: fetchingQuota, refetch: refetchQuota } = useGetQuotaUsageQuery();
+  const [updateProfile] = useUpdateProfileMutation();
+  const { data: quota, refetch: refetchQuota } = useGetQuotaUsageQuery();
 
   // Biometric
   const { isAvailable, isEnabled, authenticate, setEnabled } = useBiometric();
@@ -132,6 +152,24 @@ export default function SettingsScreen({ navigation = {} }) {
     });
   }, [isAvailable, isEnabled, loadStorageStats]);
 
+  const { isRefreshing, onRefresh } = usePullToRefresh(() =>
+    Promise.all([refetchMe(), refetchQuota(), loadStorageStats()])
+  );
+
+  async function handleNotificationToggle(name, value) {
+    const preferences = Object.fromEntries(
+      NOTIFICATION_SETTINGS.map((setting) => [setting.name, me.notification_preferences?.[setting.name] ?? true])
+    );
+    const update = { notification_preferences: { ...preferences, [name]: value } };
+    // The switch moves at once and goes back if the server refuses the change
+    const patch = dispatch(authApi.util.updateQueryData("getMe", undefined, (draft) => ({ ...draft, ...update })));
+    try {
+      await updateProfile(update).unwrap();
+    } catch {
+      patch.undo();
+    }
+  }
+
   async function handleBiometricToggle(value) {
     setBiometricError("");
     if (value) {
@@ -174,7 +212,6 @@ export default function SettingsScreen({ navigation = {} }) {
 
   const biometricRowDisabled = biometricLoading || !biometricAvailable;
   const lastBackupLabel = lastBackupTimestamp ? new Date(lastBackupTimestamp).toLocaleString() : "Never";
-  const isRefreshing = fetchingMe || fetchingQuota;
 
   return (
     <ScreenLayout>
@@ -183,16 +220,7 @@ export default function SettingsScreen({ navigation = {} }) {
       <ScrollView
         className="flex-1 p-4"
         contentContainerClassName="gap-4 pb-8"
-        refreshControl={
-          <RefreshControl
-            refreshing={isRefreshing}
-            onRefresh={() => {
-              refetchMe();
-              refetchQuota();
-              loadStorageStats();
-            }}
-          />
-        }
+        refreshControl={<RefreshControl refreshing={isRefreshing} onRefresh={onRefresh} />}
       >
         {quota ? (
           <QuotaBar
@@ -251,6 +279,34 @@ export default function SettingsScreen({ navigation = {} }) {
             })}
           </View>
         </GlassCard>
+
+        {/* Notifications */}
+        {me ? (
+          <GlassCard>
+            <Text bold className="mb-3">
+              Notifications
+            </Text>
+            <View className="gap-3">
+              {NOTIFICATION_SETTINGS.map(({ name, label, description }) => (
+                <View key={name} className="flex-row items-center justify-between gap-3">
+                  <View className="flex-1">
+                    <Text size="sm">{label}</Text>
+                    <Text size="xs" className="text-secondary">
+                      {description}
+                    </Text>
+                  </View>
+                  <Switch
+                    value={me.notification_preferences?.[name] ?? true}
+                    onValueChange={(value) => handleNotificationToggle(name, value)}
+                    accessibilityLabel={label}
+                    trackColor={{ false: colors.neutral.light, true: colors.primary.DEFAULT }}
+                    thumbColor={colors.primary.foreground}
+                  />
+                </View>
+              ))}
+            </View>
+          </GlassCard>
+        ) : null}
 
         {/* Security */}
         <GlassCard>
@@ -391,11 +447,7 @@ export default function SettingsScreen({ navigation = {} }) {
         currentName={me?.name ?? ""}
         onClose={() => setShowEditProfile(false)}
       />
-      <QuotaRequestDialog
-        visible={showQuotaRequest}
-        currentQuotaBytes={quota?.quota_bytes ?? 0}
-        onClose={() => setShowQuotaRequest(false)}
-      />
+      <QuotaRequestDialog visible={showQuotaRequest} onClose={() => setShowQuotaRequest(false)} />
     </ScreenLayout>
   );
 }

@@ -9,6 +9,7 @@ import { customBaseQuery } from "@rtkQuery/customBaseQuery";
 export const api = createApi({
   reducerPath: "api",
   baseQuery: customBaseQuery,
+  refetchOnReconnect: true,
   tagTypes: Object.values(ApiTagTypes),
   endpoints: () => ({}),
 });

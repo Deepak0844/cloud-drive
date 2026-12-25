@@ -239,7 +239,7 @@ export default function AdminUsersPage() {
             pagination={{
               current: userPage,
               pageSize: pageSize,
-              total: userPagination?.totalItems || 0,
+              total: userPagination?.total || 0,
               onChange: (p) =>
                 setSearchParams((prev) => {
                   prev.set(ADMIN_QUERY_PARAMS.USER_PAGE, p);

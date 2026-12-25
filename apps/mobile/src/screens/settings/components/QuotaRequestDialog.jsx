@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { View, Pressable, TextInput } from "react-native";
+import { ByteMultipliers } from "@shared-constants";
 
 // Rtk
 import { useRequestQuotaMutation } from "@api/quotaApi";
@@ -11,10 +12,10 @@ import { useTheme } from "@theme/useTheme";
 import { Dialog } from "@components/ui/alert-dialog/AlertDialog";
 import Text from "@components/ui/text/Text";
 
-const GB = 1024 * 1024 * 1024;
-const SIZE_OPTIONS_GB = [50, 100, 200, 500];
+// Added to the present storage; the web app allows 1 to 100 GB
+const SIZE_OPTIONS_GB = [10, 25, 50, 100];
 
-export default function QuotaRequestDialog({ visible = false, currentQuotaBytes = 0, onClose = () => {} }) {
+export default function QuotaRequestDialog({ visible = false, onClose = () => {} }) {
   const { colors } = useTheme();
   const [requestQuota, { isLoading }] = useRequestQuotaMutation();
 
@@ -22,9 +23,6 @@ export default function QuotaRequestDialog({ visible = false, currentQuotaBytes 
   const [reason, setReason] = useState("");
   const [error, setError] = useState("");
   const [success, setSuccess] = useState(false);
-
-  // Only offer sizes above the current quota.
-  const options = SIZE_OPTIONS_GB.filter((gb) => gb * GB > currentQuotaBytes);
 
   useEffect(() => {
     if (visible) {
@@ -41,8 +39,12 @@ export default function QuotaRequestDialog({ visible = false, currentQuotaBytes 
       setError("Pick a storage size");
       return;
     }
+    if (!reason.trim()) {
+      setError("Please provide a reason");
+      return;
+    }
     try {
-      await requestQuota({ requested_bytes: selectedGb * GB, reason: reason.trim() || undefined }).unwrap();
+      await requestQuota({ requested_bytes: selectedGb * ByteMultipliers.GB, reason: reason.trim() }).unwrap();
       setSuccess(true);
       setTimeout(onClose, 1200);
     } catch (ex) {
@@ -55,7 +57,7 @@ export default function QuotaRequestDialog({ visible = false, currentQuotaBytes 
       isOpen={visible}
       onClose={onClose}
       size="md"
-      title="Request More Storage"
+      title="Request Additional Storage"
       contentClassName="bg-surface rounded-2xl p-2"
       footerClassName="gap-3 mt-2"
       onCancel={onClose}
@@ -66,7 +68,7 @@ export default function QuotaRequestDialog({ visible = false, currentQuotaBytes 
     >
       <View className="gap-3">
         <View className="flex-row flex-wrap gap-2">
-          {options.map((gb) => {
+          {SIZE_OPTIONS_GB.map((gb) => {
             const selected = selectedGb === gb;
             return (
               <Pressable
@@ -75,7 +77,7 @@ export default function QuotaRequestDialog({ visible = false, currentQuotaBytes 
                 className={`h-9 px-3 rounded-full border items-center justify-center ${selected ? "bg-primary-subtle border-primary" : "border-border"}`}
               >
                 <Text size="xs" bold className={selected ? "text-primary-light" : undefined}>
-                  {gb} GB
+                  +{gb} GB
                 </Text>
               </Pressable>
             );
@@ -84,7 +86,7 @@ export default function QuotaRequestDialog({ visible = false, currentQuotaBytes 
         <TextInput
           value={reason}
           onChangeText={setReason}
-          placeholder="Reason (optional)"
+          placeholder="Reason"
           placeholderTextColor={colors.surface.textDisabled}
           multiline
           numberOfLines={3}

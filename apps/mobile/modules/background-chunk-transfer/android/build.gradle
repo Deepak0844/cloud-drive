@@ -14,6 +14,18 @@ android {
   }
 }
 
+def expoSqliteVersion() {
+  def packageJson = providers.exec {
+    workingDir(projectDir)
+    commandLine("node", "--print", "require.resolve('expo-sqlite/package.json')")
+  }.standardOutput.asText.get().trim()
+  return new groovy.json.JsonSlurper().parse(file(packageJson)).version
+}
+
 dependencies {
+  // Its SQLite library is used, see ExpoSqliteConnection. Expo adds it as a project if it is built from source
+  implementation findProject(":expo-sqlite") ?: "host.exp.exponent:expo.modules.sqlite:${expoSqliteVersion()}"
+  // 1.17.0 is the first version with the Live Update calls
+  implementation "androidx.core:core-ktx:1.17.0"
   implementation "com.squareup.okhttp3:okhttp:4.12.0"
 }

@@ -25,6 +25,9 @@ export const FileUrls = {
   toggleFavorite: `${FilesBase}/:id/favorite`,
   move: `${FilesBase}/:id/move`,
   copy: `${FilesBase}/:id/copy`,
+  tags: `${FilesBase}/:id/tags`,
+  touch: `${FilesBase}/:id/touch`,
+  playbackInfo: `${FilesBase}/:id/playback-info`,
   download: `${FilesBase}/:id/download`,
   stream: `${FilesBase}/:id/stream`,
   preview: `${FilesBase}/:id/preview`,
@@ -45,6 +48,9 @@ export const FolderUrls = {
   rename: `${FoldersBase}/:id`,
   delete: `${FoldersBase}/:id`,
   move: `${FoldersBase}/:id/move`,
+  copy: `${FoldersBase}/:id/copy`,
+  toggleFavorite: `${FoldersBase}/:id/favorite`,
+  tags: `${FoldersBase}/:id/tags`,
 };
 
 export const TrashUrls = {
@@ -63,6 +69,8 @@ export const BulkUrls = {
 
 export const NotificationUrls = {
   list: NotificationsBase,
+  delete: `${NotificationsBase}/:id`,
+  deleteAll: NotificationsBase,
   markRead: `${NotificationsBase}/:id/read`,
   markAllRead: `${NotificationsBase}/read-all`,
   registerPushToken: `${NotificationsBase}/push-token`,
@@ -81,4 +89,5 @@ export const AdminUrls = {
   stats: `${AdminBase}/stats`,
   quotaRequests: `${AdminBase}/quota-requests`,
   quotaRequest: `${AdminBase}/quota-requests/:id`,
+  storageReanalysis: `${AdminBase}/storage/re-analyze`,
 };

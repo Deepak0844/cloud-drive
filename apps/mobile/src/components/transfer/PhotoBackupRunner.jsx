@@ -15,7 +15,9 @@ export default function PhotoBackupRunner() {
   useEffect(() => {
     if (!isAuthenticated || !enabled) return undefined;
     photoBackupService.start().catch(() => {});
-    return photoBackupService.stop;
+    return () => {
+      photoBackupService.stop().catch(() => {});
+    };
   }, [isAuthenticated, enabled, wifiOnly, chargingOnly]);
 
   return null;

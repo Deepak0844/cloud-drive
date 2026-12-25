@@ -1,54 +1,36 @@
 import Foundation
 
+/// What a download needs, worked out from its row in the queue.
 struct DownloadParams {
   let transferId: String
-  let fileId: String
-  let url: String
-  let destPath: String
-  let fileName: String
-  let baseUrl: String
+  let url: URL
+  let destUrl: URL
+  /// The target as JavaScript stored it, but in the current folder of the app. Old rows hold addresses that
+  /// were never encoded; those are encoded here if they would otherwise point to another file.
+  let localUri: String
+  let allowsCellular: Bool
 
-  init(transferId: String, fileId: String, url: String, destPath: String, fileName: String, baseUrl: String) {
-    self.transferId = transferId
-    self.fileId = fileId
-    self.url = url
-    self.destPath = destPath
-    self.fileName = fileName
-    self.baseUrl = baseUrl
-  }
+  /// Only a complete file ever has the name of the target.
+  var partUrl: URL { Self.partUrl(for: destUrl) }
 
-  init(options: StartDownloadOptions) {
-    self.transferId = options.transferId
-    self.fileId = options.fileId
-    self.url = options.url
-    self.destPath = options.destPath
-    self.fileName = options.fileName
-    self.baseUrl = options.baseUrl
-  }
-
-  /// "kind" disambiguates from UploadParams.asUserInfo when the shared notification's Resume
-  /// action is tapped — both param types populate the same userInfo dict.
-  var asUserInfo: [String: Any] {
-    [
-      "kind": "download",
-      "transferId": transferId,
-      "fileId": fileId,
-      "url": url,
-      "destPath": destPath,
-      "fileName": fileName,
-      "baseUrl": baseUrl
-    ]
-  }
-
-  init?(userInfo: [AnyHashable: Any]) {
-    guard let transferId = userInfo["transferId"] as? String,
-          let fileId = userInfo["fileId"] as? String,
-          let url = userInfo["url"] as? String,
-          let destPath = userInfo["destPath"] as? String,
-          let fileName = userInfo["fileName"] as? String,
-          let baseUrl = userInfo["baseUrl"] as? String else {
-      return nil
+  init(row: TransferRow) throws {
+    guard let address = row.url, let url = URL(string: address), let dest = row.dest else {
+      throw TransferFailure.local(TransferFailure.unknownReason)
     }
-    self.init(transferId: transferId, fileId: fileId, url: url, destPath: destPath, fileName: fileName, baseUrl: baseUrl)
+    self.transferId = row.id
+    self.url = url
+    self.destUrl = TransferPaths.fileUrl(dest)
+    let currentUri = TransferPaths.currentUri(dest)
+    self.localUri = URL(string: currentUri)?.path == destUrl.path ? currentUri : destUrl.absoluteString
+    self.allowsCellular = !row.requiresWifi
+  }
+
+  static func removePart(of row: TransferRow) {
+    guard !row.isUpload, let dest = row.dest else { return }
+    try? FileManager.default.removeItem(at: partUrl(for: TransferPaths.fileUrl(dest)))
+  }
+
+  private static func partUrl(for destUrl: URL) -> URL {
+    URL(fileURLWithPath: destUrl.path + ".part")
   }
 }

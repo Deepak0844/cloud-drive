@@ -6,6 +6,7 @@ import m0001 from "./0001_initial.sql";
 import m0002 from "./0002_initial.sql";
 import m0003 from "./0003_photo_backups.sql";
 import m0004 from "./0004_transfer_folder.sql";
+import m0005 from "./0005_transfer_queue.sql";
 
 export default {
   journal,
@@ -15,5 +16,6 @@ export default {
     m0002,
     m0003,
     m0004,
+    m0005,
   },
 };

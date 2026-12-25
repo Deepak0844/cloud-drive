@@ -1,120 +1,116 @@
 import ActivityKit
 import Foundation
 
-/// Thin ActivityKit wrapper mirroring the engine's single-transfer model: at most one Live Activity
-/// at a time, held in `activity`. The engine calls this at the same points it drives the progress
-/// notification (start / progress / pause / complete / cancel / fail), so all ActivityKit access is
-/// confined here. Deployment target is 16.4, so ActivityKit is unconditionally available (no
-/// `@available` gating). The user can disable Live Activities, so every entry point tolerates
-/// `areActivitiesEnabled == false` and a nil `activity` by doing nothing — the progress notification
-/// then remains the sole surface.
+/// Thin ActivityKit wrapper: at most one Live Activity, which stays for a whole run and shows one file after
+/// the other. If there is none (switched off, dismissed, or the run started in the background), `update`
+/// returns false and the caller shows a notification instead. Used only on the engine's queue.
 final class TransferActivityController {
-  static let shared = TransferActivityController()
+  typealias ContentState = TransferActivityAttributes.ContentState
 
+  private static let finalStateSeconds: TimeInterval = 4
+
+  private let queue: DispatchQueue
   private var activity: Activity<TransferActivityAttributes>?
-  // The engine touches this from URLSession delegate callbacks and the main queue, so the single slot
-  // is guarded. ActivityKit's update/end are async (run off the caller via Task); only the slot
-  // read/write is synchronized here.
-  private let lock = NSLock()
+  private var wasDismissed = false
+  // ActivityKit calls are async; chained, so that an old percent never arrives after a newer one
+  private var lastCall: Task<Void, Never>?
 
-  private init() {}
-
-  /// True while a Live Activity is live. The engine reads this to suppress progress-tick
-  /// notifications — the Activity is the progress surface while it exists. Paused/complete
-  /// notifications still fire, but by then the Activity has been ended so `isActive` is false anyway.
-  var isActive: Bool {
-    lock.lock()
-    defer { lock.unlock() }
-    return activity != nil
+  init(queue: DispatchQueue) {
+    self.queue = queue
   }
 
-  /// Starts a Live Activity for a new transfer. No-op (leaving the notification path as the surface)
-  /// if Live Activities are disabled or the request throws. Adopts/ends stale cards first so a
-  /// previous transfer's leftover card can't strand a second one alongside the new one.
-  func start(transferId: String, fileName: String, type: String) {
-    guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
+  /// Id of the file on the card, also if an earlier app process created it.
+  var shownTransferId: String? {
+    adoptExisting()
+    return current?.content.state.transferId
+  }
 
-    // ActivityKit keeps cards alive across termination and while paused, but this singleton may be
-    // fresh (cold/background relaunch) with a nil slot. Adopt the card belonging to THIS transfer
-    // (matched by transferId) so resume re-attaches to its own card; end any other stale cards.
-    let survivors = Activity<TransferActivityAttributes>.activities
-    if let mine = survivors.first(where: { $0.attributes.transferId == transferId }) {
-      for other in survivors where other.id != mine.id {
-        Task { await other.end(nil, dismissalPolicy: .immediate) }
+  /// Shows the card for a new run. Takes over the card of an earlier app process if there is one.
+  func start(_ state: ContentState) {
+    wasDismissed = false
+    adoptExisting()
+    if !update(state) {
+      request(state)
+    }
+  }
+
+  /// Tries again for a run that could not get a card in the background. A card the user removed stays away.
+  func startIfMissing(_ state: ContentState) {
+    if !update(state), !wasDismissed {
+      request(state)
+    }
+  }
+
+  /// Returns false if there is no card.
+  func update(_ state: ContentState) -> Bool {
+    guard let activity = current else { return false }
+    call { await activity.update(ActivityContent(state: state, staleDate: nil)) }
+    return true
+  }
+
+  /// Leaves the final state on the screen for a moment. Without one the card disappears at once.
+  func end(_ state: ContentState?) {
+    adoptExisting()
+    guard let activity = current else { return }
+    self.activity = nil
+    call {
+      if let state {
+        await activity.end(
+          ActivityContent(state: state, staleDate: nil), dismissalPolicy: .after(.now + Self.finalStateSeconds)
+        )
+      } else {
+        await activity.end(nil, dismissalPolicy: .immediate)
       }
-      lock.lock()
-      activity = mine
-      lock.unlock()
-      return
-    }
-    for stale in survivors {
-      Task { await stale.end(nil, dismissalPolicy: .immediate) }
-    }
-
-    let attributes = TransferActivityAttributes(transferId: transferId, fileName: fileName, transferType: type)
-    let state = TransferActivityAttributes.ContentState(progress: 0, state: "active")
-    let content = ActivityContent(state: state, staleDate: nil)
-
-    do {
-      let requested = try Activity<TransferActivityAttributes>.request(
-        attributes: attributes, content: content, pushType: nil
-      )
-      lock.lock()
-      activity = requested
-      lock.unlock()
-    } catch {
-      NSLog("[TransferActivityController] #start :: Activity.request failed - \(error.localizedDescription)")
     }
   }
 
-  /// Pushes a new progress value to the live Activity. The engine already throttles to whole-percent
-  /// changes, so no additional throttling here.
-  func update(progress: Double) {
-    guard let current = currentActivity else { return }
-    let state = TransferActivityAttributes.ContentState(progress: progress, state: "active")
-    let content = ActivityContent(state: state, staleDate: nil)
-    Task {
-      await current.update(content)
-    }
-  }
-
-  /// Flips the live Activity to the paused state WITHOUT ending it, so the card stays on screen with
-  /// its Resume button. On iOS the Activity is the sole surface (no paused notification), so it must
-  /// persist rather than be dismissed.
-  func markPaused(progress: Double) {
-    guard let current = currentActivity else { return }
-    let state = TransferActivityAttributes.ContentState(progress: progress, state: "paused")
-    let content = ActivityContent(state: state, staleDate: nil)
-    Task {
-      await current.update(content)
-    }
-  }
-
-  /// Ends the live Activity with a terminal state ("uploaded" | "downloaded" | "failed" |
-  /// "cancelled"), leaving the final card on screen briefly before the system dismisses it. The slot
-  /// is cleared synchronously so `isActive` flips to false immediately, letting the caller's follow-up
-  /// notification through.
-  func end(state: String, progress: Double) {
-    guard let current = currentActivity else { return }
-    clearSlot()
-    let finalState = TransferActivityAttributes.ContentState(progress: progress, state: state)
-    let content = ActivityContent(state: finalState, staleDate: nil)
-    Task {
-      await current.end(content, dismissalPolicy: .after(.now + 4))
-    }
+  /// Runs `action` on the queue once iOS has received all changes made so far.
+  func afterChanges(_ action: @escaping () -> Void) {
+    let queue = queue
+    call { queue.async(execute: action) }
   }
 
   // MARK: - Helpers
 
-  private var currentActivity: Activity<TransferActivityAttributes>? {
-    lock.lock()
-    defer { lock.unlock() }
-    return activity
+  private var current: Activity<TransferActivityAttributes>? {
+    guard let activity else { return nil }
+    if Self.isShown(activity) { return activity }
+    wasDismissed = wasDismissed || activity.activityState == .dismissed
+    self.activity = nil
+    return nil
   }
 
-  private func clearSlot() {
-    lock.lock()
-    activity = nil
-    lock.unlock()
+  private static func isShown(_ activity: Activity<TransferActivityAttributes>) -> Bool {
+    activity.activityState == .active || activity.activityState == .stale
+  }
+
+  private func adoptExisting() {
+    guard current == nil else { return }
+    let shown = Activity<TransferActivityAttributes>.activities.filter(Self.isShown)
+    activity = shown.first
+    for other in shown.dropFirst() {
+      call { await other.end(nil, dismissalPolicy: .immediate) }
+    }
+  }
+
+  private func request(_ state: ContentState) {
+    guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
+    do {
+      activity = try Activity.request(
+        attributes: TransferActivityAttributes(startedAt: Date()),
+        content: ActivityContent(state: state, staleDate: nil),
+        pushType: nil
+      )
+    } catch {
+      NSLog("[TransferActivityController] #request :: no Live Activity - \(error.localizedDescription)")
+    }
+  }
+
+  private func call(_ action: @escaping () async -> Void) {
+    let previous = lastCall
+    lastCall = Task {
+      await previous?.value
+      await action()
+    }
   }
 }

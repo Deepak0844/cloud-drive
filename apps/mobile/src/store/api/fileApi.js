@@ -19,31 +19,23 @@ import { savePagesOffline } from "./offlineCache";
 // Endpoint Definitions
 // ---------------------------------------------------------------------------
 
-const _savePagesOffline = savePagesOffline((file) => ({
-  id: file.id,
-  parentId: file.folderId ?? null,
-  name: file.name,
-  type: "file",
-  size: file.size ?? null,
-  mimeType: file.mimeType ?? null,
-  updatedAt: file.updatedAt ?? null,
-  isOffline: 0,
-}));
+// Lets touchFile reload the recent list alone, not every list of files
+const RECENT_TAG = { type: ApiTagTypes.FILES, id: "RECENT" };
 
 const getFilesQuery = () => ({
   query: ({ queryArg, pageParam }) => ({ url: FileUrls.list, params: { ...queryArg, pg: pageParam } }),
   transformResponse: FileTransformer.transformFileList,
   infiniteQueryOptions: PagingUtils.infiniteQueryOptions,
   providesTags: [ApiTagTypes.FILES],
-  onQueryStarted: _savePagesOffline,
+  onQueryStarted: savePagesOffline(),
 });
 
 const getRecentFilesQuery = () => ({
   query: ({ queryArg, pageParam }) => ({ url: FileUrls.recent, params: { ...queryArg, pg: pageParam } }),
   transformResponse: FileTransformer.transformFileList,
   infiniteQueryOptions: PagingUtils.infiniteQueryOptions,
-  providesTags: [ApiTagTypes.FILES],
-  onQueryStarted: _savePagesOffline,
+  providesTags: [ApiTagTypes.FILES, RECENT_TAG],
+  onQueryStarted: savePagesOffline(),
 });
 
 const deleteFileMutation = () => ({
@@ -91,6 +83,33 @@ const copyFileMutation = () => ({
   invalidatesTags: [ApiTagTypes.FILES, ApiTagTypes.FOLDERS, ApiTagTypes.QUOTA],
 });
 
+// Sends the full list: the server replaces the tags
+const updateFileTagsMutation = () => ({
+  query: ({ id, tags }) => ({
+    url: UrlUtils.format(FileUrls.tags, { id }),
+    method: HttpMethods.patch,
+    body: { tags },
+    suppressGlobalError: true,
+  }),
+  transformResponse: FileTransformer.transformFile,
+  invalidatesTags: [ApiTagTypes.FILES, ApiTagTypes.FOLDERS, ApiTagTypes.TRASH],
+});
+
+const touchFileMutation = () => ({
+  query: ({ id }) => ({
+    url: UrlUtils.format(FileUrls.touch, { id }),
+    method: HttpMethods.post,
+    suppressGlobalError: true, // a file that opened needs no message about the recent list
+  }),
+  invalidatesTags: [RECENT_TAG],
+});
+
+const getPlaybackInfoQuery = () => ({
+  query: ({ id }) => ({ url: UrlUtils.format(FileUrls.playbackInfo, { id }), suppressGlobalError: true }),
+  transformResponse: (response) => response.data,
+  keepUnusedDataFor: 300, // seconds; it rarely changes
+});
+
 // ---------------------------------------------------------------------------
 // Inject Endpoints
 // ---------------------------------------------------------------------------
@@ -104,6 +123,9 @@ export const fileApi = api.injectEndpoints({
     toggleFileFavorite: builder.mutation(toggleFileFavoriteMutation()),
     moveFile: builder.mutation(moveFileMutation()),
     copyFile: builder.mutation(copyFileMutation()),
+    updateFileTags: builder.mutation(updateFileTagsMutation()),
+    touchFile: builder.mutation(touchFileMutation()),
+    getPlaybackInfo: builder.query(getPlaybackInfoQuery()),
   }),
   overrideExisting: false,
 });
@@ -116,4 +138,7 @@ export const {
   useToggleFileFavoriteMutation,
   useMoveFileMutation,
   useCopyFileMutation,
+  useUpdateFileTagsMutation,
+  useTouchFileMutation,
+  useGetPlaybackInfoQuery,
 } = fileApi;

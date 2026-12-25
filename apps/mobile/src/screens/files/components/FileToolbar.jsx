@@ -10,8 +10,8 @@ import Text from "@components/ui/text/Text";
 import { SORT_MODES } from "./fileSort";
 
 const VIEW_MODES = [
-  { key: "list", Icon: List },
-  { key: "grid", Icon: LayoutGrid },
+  { key: "list", label: "List view", Icon: List },
+  { key: "grid", label: "Grid view", Icon: LayoutGrid },
 ];
 
 /**
@@ -70,12 +70,15 @@ export default function FileToolbar({
         </Pressable>
 
         <View className="flex-row rounded-xl overflow-hidden border border-glass-surface-border">
-          {VIEW_MODES.map(({ key, Icon }) => {
+          {VIEW_MODES.map(({ key, label, Icon }) => {
             const active = view === key;
             return (
               <Pressable
                 key={key}
                 onPress={() => onViewChange(key)}
+                accessibilityRole="button"
+                accessibilityLabel={label}
+                accessibilityState={{ selected: active }}
                 className={`w-9 h-9 items-center justify-center ${active ? "bg-primary-dark" : ""}`}
               >
                 <Icon size={15} color={active ? colors.primary.foreground : colors.neutral.DEFAULT} />

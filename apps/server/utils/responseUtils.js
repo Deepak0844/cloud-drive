@@ -14,8 +14,8 @@
  */
 
 /**
- * Send a success response. When `data` contains a `pagination` key (from paginateQuery),
- * `data` and `pagination` are promoted to the response top level.
+ * Send a success response. When `data` contains a `pagination` key, it is promoted to the response
+ * top level, and so is the list under `data` (from paginateQuery) if there is one.
  *
  * @param {import('express').Response} res
  * @param {*} [data={}]
@@ -30,10 +30,11 @@ function success(res, data = {}, statusCode = 200, message = "Success") {
     data,
   };
 
-  // If data structure contains pagination (from paginateQuery utility), move it to top level
-  if (data && data.pagination && data.data) {
-    response.data = data.data;
-    response.pagination = data.pagination;
+  // Lists carry their paging at the top level, also when the answer holds more than one list
+  if (data?.pagination) {
+    const { pagination, data: list, ...lists } = data;
+    response.data = list ?? lists;
+    response.pagination = pagination;
   }
 
   return res.status(statusCode).json(response);

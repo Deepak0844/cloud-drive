@@ -1,22 +1,47 @@
-/**
- * Folder holding the private copies uploadQueue.enqueue makes before an upload.
- *
- * @param {string} documentDirectory  FileSystem.documentDirectory, with its trailing slash
- * @returns {string}
- */
-export function getPendingUploadsDir(documentDirectory) {
-  return `${documentDirectory}pending-uploads/`;
+import * as FileSystem from "expo-file-system/legacy";
+
+// Lib
+import { toPathSegment } from "@lib/pathSegment";
+
+const DIRECTORY = `${FileSystem.documentDirectory}pending-uploads/`;
+
+const getPath = (transferId, fileName) => `${DIRECTORY}${transferId}/${toPathSegment(fileName)}`;
+
+/** @returns {Promise<string|null>} the private copy of an upload's source, if there is one */
+async function find(transferId, fileName) {
+  const path = getPath(transferId, fileName);
+  return (await FileSystem.getInfoAsync(path)).exists ? path : null;
 }
 
 /**
- * True only for a private copy the app made itself. Photo backup uploads straight from the media
- * library, so any other URI may be the user's original and must never be deleted.
+ * Copies a file to a place the system never empties, so a waiting upload cannot lose its source. A copy that was
+ * interrupted is never taken for a complete one.
  *
- * @param {string|null} uri
- * @param {string|null} documentDirectory
- * @returns {boolean}
+ * @returns {Promise<string>} address of the copy
  */
-export function isPendingUploadCopy(uri, documentDirectory) {
-  if (!uri || !documentDirectory) return false;
-  return uri.startsWith(getPendingUploadsDir(documentDirectory)) && !uri.split("/").includes("..");
+async function create(transferId, fileName, sourceUri) {
+  const path = getPath(transferId, fileName);
+  const partial = `${DIRECTORY}${transferId}/copy.part`;
+  await FileSystem.makeDirectoryAsync(`${DIRECTORY}${transferId}`, { intermediates: true }).catch(() => {});
+  await FileSystem.deleteAsync(partial, { idempotent: true });
+  await FileSystem.copyAsync({ from: sourceUri, to: partial });
+  await FileSystem.moveAsync({ from: partial, to: path });
+  return path;
 }
+
+function remove(transferId) {
+  return FileSystem.deleteAsync(`${DIRECTORY}${transferId}`, { idempotent: true }).catch(() => {});
+}
+
+/** @returns {Promise<string[]>} ids of the transfers that have a copy */
+function getTransferIds() {
+  return FileSystem.readDirectoryAsync(DIRECTORY).catch(() => []);
+}
+
+function removeAll() {
+  return FileSystem.deleteAsync(DIRECTORY, { idempotent: true }).catch(() => {});
+}
+
+const pendingUploads = { find, create, remove, getTransferIds, removeAll };
+
+export default pendingUploads;

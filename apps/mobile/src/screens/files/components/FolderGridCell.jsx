@@ -62,6 +62,8 @@ export default function FolderGridCell({
         <Pressable
           onPress={onOpenMenu}
           hitSlop={8}
+          accessibilityRole="button"
+          accessibilityLabel="More actions"
           className="absolute top-1.5 left-2 w-6 h-6 rounded-full items-center justify-center bg-black/60"
         >
           <MoreVertical size={15} color={colors.neutral.foreground} />

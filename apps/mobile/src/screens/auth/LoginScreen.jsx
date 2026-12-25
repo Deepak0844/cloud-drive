@@ -65,11 +65,12 @@ function LoginForm({
         name="email"
         render={({ field: { onChange, onBlur, value } }) => (
           <View className="gap-1 mb-4">
-            <Text size="xs" bold className="text-secondary uppercase tracking-widest">
+            <Text size="xs" bold className="text-white/60 uppercase tracking-widest">
               Email address
             </Text>
             <Input isInvalid={!!errors.email} className="rounded-xl">
               <InputField
+                className="text-white"
                 placeholder="email@example.com"
                 keyboardType="email-address"
                 autoCapitalize="none"
@@ -96,11 +97,12 @@ function LoginForm({
         name="password"
         render={({ field: { onChange, onBlur, value } }) => (
           <View className="gap-1 mb-1">
-            <Text size="xs" bold className="text-secondary uppercase tracking-widest">
+            <Text size="xs" bold className="text-white/60 uppercase tracking-widest">
               Password
             </Text>
             <Input isInvalid={!!errors.password} className="rounded-xl">
               <InputField
+                className="text-white"
                 placeholder="Enter your password"
                 secureTextEntry={!showPassword}
                 autoComplete="current-password"

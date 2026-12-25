@@ -1,114 +1,67 @@
 package expo.modules.backgroundchunktransfer
 
-import android.content.Intent
-import androidx.core.content.ContextCompat
 import expo.modules.kotlin.exception.Exceptions
+import expo.modules.kotlin.functions.Coroutine
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 class BackgroundChunkTransferModule : Module() {
+  private val engine: TransferEngine
+    get() = TransferEngine.get(appContext.reactContext ?: throw Exceptions.ReactContextLost())
+
   override fun definition() = ModuleDefinition {
     Name("BackgroundChunkTransfer")
 
-    Events("onTransferEvent")
+    Events(TransferEventBus.TRANSFER_EVENT, TransferEventBus.QUEUE_EVENT)
 
     OnCreate {
-      TransferEventBus.listener = { event -> sendEvent("onTransferEvent", event) }
+      TransferEventBus.listener = { name, event -> sendEvent(name, event) }
     }
 
     OnDestroy {
       TransferEventBus.listener = null
     }
 
-    Function("ping") {
-      "pong"
+    Function("configure") { options: Map<String, String> ->
+      engine.queue.baseUrl = options["baseUrl"]
     }
 
-    Function("getActiveTransferId") {
-      TransferEventBus.activeTransferId
+    Function("isQueuePaused") {
+      engine.queue.isPaused
     }
 
-    Function("startUpload") { options: StartUploadOptions ->
-      val context = appContext.reactContext ?: throw Exceptions.ReactContextLost()
-      val activeId = TransferEventBus.activeTransferId
-
-      // Primary busy guard: must run BEFORE startForegroundService, not inside onStartCommand — a
-      // service started that way must call startForeground() in time or it throws
-      // ForegroundServiceDidNotStartInTimeException. Refusing here means that call never happens.
-      if (activeId != null && activeId != options.transferId) {
-        emitBusy(options.transferId, "upload")
-      } else {
-        val intent = Intent(context, BackgroundChunkTransferService::class.java).apply {
-          putExtra("transferId", options.transferId)
-          putExtra("localUri", options.localUri)
-          putExtra("fileName", options.fileName)
-          putExtra("mimeType", options.mimeType)
-          putExtra("folderId", options.folderId)
-          putExtra("baseUrl", options.baseUrl)
-          putExtra("uploadId", options.uploadId)
-          putExtra("totalChunks", options.totalChunks)
-          putExtra("startChunk", options.startChunk)
-          putExtra("retryCount", options.retryCount)
-        }
-        ContextCompat.startForegroundService(context, intent)
-      }
-      null
+    AsyncFunction("getActiveTransferId") Coroutine { ->
+      withContext(Dispatchers.IO) { engine.getActiveTransferId() }
     }
 
-    Function("startDownload") { options: StartDownloadOptions ->
-      val context = appContext.reactContext ?: throw Exceptions.ReactContextLost()
-      val activeId = TransferEventBus.activeTransferId
-
-      if (activeId != null && activeId != options.transferId) {
-        emitBusy(options.transferId, "download")
-      } else {
-        val intent = Intent(context, BackgroundChunkTransferService::class.java).apply {
-          action = BackgroundChunkTransferService.ACTION_START_DOWNLOAD
-          putExtra("transferId", options.transferId)
-          putExtra("fileId", options.fileId)
-          putExtra("url", options.url)
-          putExtra("destPath", options.destPath)
-          putExtra("fileName", options.fileName)
-          putExtra("baseUrl", options.baseUrl)
-        }
-        ContextCompat.startForegroundService(context, intent)
-      }
-      null
+    AsyncFunction("runQueue") Coroutine { ->
+      withContext(Dispatchers.IO) { engine.runQueue() }
     }
 
-    Function("pause") { transferId: String ->
-      val context = appContext.reactContext ?: throw Exceptions.ReactContextLost()
-      val intent = Intent(context, BackgroundChunkTransferService::class.java).apply {
-        action = BackgroundChunkTransferService.ACTION_PAUSE
-        putExtra("transferId", transferId)
-      }
-      // Plain startService: this only signals an already-running foreground service (or, if none is
-      // running, a quick SQLite-only status update) — never required to call startForeground() itself.
-      context.startService(intent)
-      null
+    AsyncFunction("pauseQueue") Coroutine { ->
+      withContext(Dispatchers.IO) { engine.pauseQueue() }
     }
 
-    Function("cancel") { transferId: String ->
-      val context = appContext.reactContext ?: throw Exceptions.ReactContextLost()
-      val intent = Intent(context, BackgroundChunkTransferService::class.java).apply {
-        action = BackgroundChunkTransferService.ACTION_CANCEL
-        putExtra("transferId", transferId)
-      }
-      context.startService(intent)
-      null
+    AsyncFunction("resumeQueue") Coroutine { ->
+      withContext(Dispatchers.IO) { engine.resumeQueue() }
     }
-  }
 
-  private fun emitBusy(transferId: String, type: String) {
-    TransferEventBus.emit(
-      mapOf(
-        "transferId" to transferId,
-        "type" to type,
-        "status" to "busy",
-        "progress" to null,
-        "cloudFileId" to null,
-        "localUri" to null
-      )
-    )
+    AsyncFunction("pause") Coroutine { transferId: String ->
+      withContext(Dispatchers.IO) { engine.pause(transferId) }
+    }
+
+    AsyncFunction("resume") Coroutine { transferId: String ->
+      withContext(Dispatchers.IO) { engine.resume(transferId) }
+    }
+
+    AsyncFunction("cancel") Coroutine { transferId: String ->
+      withContext(Dispatchers.IO) { engine.cancel(transferId) }
+    }
+
+    AsyncFunction("cancelAll") Coroutine { includePhotos: Boolean ->
+      withContext(Dispatchers.IO) { engine.cancelAll(includePhotos) }
+    }
   }
 }

@@ -15,7 +15,7 @@ import AuthImage from "@components/media/AuthImage";
 // fit INSIDE that padding — otherwise they're sized to the full screen and overflow the right edge.
 const GRID_HORIZONTAL_PADDING = 16;
 
-export default function FileGrid({ file = null, onPress = null }) {
+export default function FileGrid({ file = null, onPress = null, onLongPress = null }) {
   const { columns } = useResponsive();
   const { colors } = useTheme();
   const tileSize = Math.floor((Dimensions.get("window").width - GRID_HORIZONTAL_PADDING * 2) / columns) - 2;
@@ -23,6 +23,9 @@ export default function FileGrid({ file = null, onPress = null }) {
   return (
     <Pressable
       onPress={onPress}
+      onLongPress={onLongPress}
+      accessibilityRole="imagebutton"
+      accessibilityLabel={file?.name}
       className="m-px overflow-hidden bg-neutral-subtle"
       style={{ width: tileSize, height: tileSize }}
     >

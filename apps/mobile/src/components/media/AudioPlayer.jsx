@@ -1,7 +1,8 @@
-import React from "react";
-import { View, Pressable } from "react-native";
+import React, { useState } from "react";
+import { View } from "react-native";
+import { useEventListener } from "expo";
 import { useAudioPlayer, useAudioPlayerStatus } from "expo-audio";
-import { Play, Pause } from "lucide-react-native";
+import { Music, Play, Pause } from "lucide-react-native";
 
 // Theme
 import { useTheme } from "@theme/useTheme";
@@ -10,54 +11,57 @@ import { useTheme } from "@theme/useTheme";
 import TokenStorage from "@utils/tokenStorage";
 
 // Components
-import Text from "@components/ui/text/Text";
+import AuthImage from "@components/media/AuthImage";
+import IconButton from "@components/ui/icon-button/IconButton";
+import SeekBar from "./SeekBar";
 
-function formatTime(seconds = 0) {
-  const minutes = Math.floor(seconds / 60);
-  const paddedSeconds = String(Math.floor(seconds % 60)).padStart(2, "0");
-  return `${minutes}:${paddedSeconds}`;
-}
-
-export default function AudioPlayer({ uri = "" }) {
+/**
+ * Plays one address. Give it a `key` when the address changes.
+ *
+ * @param {string} uri
+ * @param {string} coverUrl  the file's thumbnail; an icon is shown if the file has none
+ * @param {() => void} onError  the address cannot be played
+ */
+export default function AudioPlayer({ uri = "", coverUrl = "", onError = () => {} }) {
   const { colors } = useTheme();
-  const player = useAudioPlayer({ uri, headers: TokenStorage.getAuthHeaders() });
-  const status = useAudioPlayerStatus(player);
+  const [hasCover, setHasCover] = useState(Boolean(coverUrl));
+  // Read once: a renewed token would otherwise count as a new source and start the song again
+  const [source] = useState(() => ({ uri, headers: TokenStorage.getAuthHeaders() }));
+  const player = useAudioPlayer(source);
+  const { playing: isPlaying, currentTime, duration, isBuffering } = useAudioPlayerStatus(player);
+  useEventListener(player, "playbackStatusUpdate", ({ error }) => {
+    if (error) onError();
+  });
 
-  const isPlaying = status.playing ?? false;
-  const position = status.currentTime ?? 0;
-  const duration = status.duration ?? 0;
-  const progress = duration > 0 ? position / duration : 0;
-  const trackFillWidth = `${progress * 100}%`;
+  const iconColor = colors.neutral.foreground;
 
-  function togglePlay() {
+  async function handleTogglePlay() {
     if (isPlaying) {
       player.pause();
-    } else {
-      player.play();
+      return;
     }
+    if (duration > 0 && currentTime >= duration) await player.seekTo(0);
+    player.play();
   }
 
   return (
-    <View className="flex-row items-center rounded-xl p-3 m-4 gap-3 bg-glass-modal-bg">
-      <Pressable onPress={togglePlay} className="p-1">
-        {isPlaying ? (
-          <Pause size={28} color={colors.neutral.foreground} />
+    <View className="m-4 p-4 gap-4 rounded-xl bg-black">
+      <View className="self-center w-40 h-40 rounded-2xl overflow-hidden items-center justify-center bg-primary/20">
+        {hasCover ? (
+          <AuthImage uri={coverUrl} className="w-full h-full" contentFit="cover" onError={() => setHasCover(false)} />
         ) : (
-          <Play size={28} color={colors.neutral.foreground} />
+          <Music size={56} color={iconColor} />
         )}
-      </Pressable>
-
-      <View className="flex-1 gap-1">
-        <View className="h-1 rounded-sm bg-neutral-foreground/30">
-          <View className="h-1 rounded-sm bg-neutral-foreground" style={{ width: trackFillWidth }} />
-        </View>
-        <View className="flex-row justify-between">
-          <Text size="xs" className="text-neutral-foreground/70">
-            {formatTime(position)}
-          </Text>
-          <Text size="xs" className="text-neutral-foreground/70">
-            {formatTime(duration)}
-          </Text>
+      </View>
+      <View className="flex-row items-center gap-2">
+        <IconButton
+          icon={isPlaying ? <Pause size={28} color={iconColor} /> : <Play size={28} color={iconColor} />}
+          onPress={handleTogglePlay}
+          className={isBuffering ? "opacity-50" : ""}
+          accessibilityLabel={isPlaying ? "Pause" : "Play"}
+        />
+        <View className="flex-1">
+          <SeekBar position={currentTime} duration={duration} onSeek={(seconds) => player.seekTo(seconds)} />
         </View>
       </View>
     </View>

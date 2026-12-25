@@ -82,4 +82,21 @@ describe("Order of items with equal timestamps", () => {
     const ids = await insertReversed(File, 25, fileFields(trashed));
     expect(await readIds("/trash", "files")).toEqual([...ids].reverse());
   });
+
+  it("test_getFolderContents_sixtyFolders_returnsPagingAtTopLevel", async () => {
+    await insertReversed(Folder, 60, () => ({}));
+    const { body } = await request(app).get(`${API_URL}/folders/root/contents?pg=1&ps=50`).set(auth).expect(200);
+    expect(Object.keys(body.data).sort()).toEqual(["files", "folders"]);
+    expect(body.data.folders).toHaveLength(50);
+    expect(body.pagination).toMatchObject({ page: 1, total: 60, hasNext: true });
+  });
+
+  it("test_getTrashItems_sixtyFiles_returnsPagingAtTopLevel", async () => {
+    const trashed = { is_deleted: true, deleted_directly: true, deleted_at: SAME_MOMENT };
+    await insertReversed(File, 60, fileFields(trashed));
+    const { body } = await request(app).get(`${API_URL}/trash?pg=1&ps=50`).set(auth).expect(200);
+    expect(Object.keys(body.data).sort()).toEqual(["files", "folders"]);
+    expect(body.data.files).toHaveLength(50);
+    expect(body.pagination).toMatchObject({ page: 1, total: 60, hasNext: true });
+  });
 });

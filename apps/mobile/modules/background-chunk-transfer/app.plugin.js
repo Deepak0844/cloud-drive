@@ -14,9 +14,11 @@ const LAUNCH_TOUCH = `    // Force BackgroundChunkTransferManager's singleton to
 
 ${LAUNCH_MARKER}`;
 
-const MARKER = "  // Universal Links";
+const MARKER = "\n}\n\nclass ReactNativeDelegate";
 
-const HANDLER = `  // Background URLSession relaunch handoff — the OS calls this to wake/relaunch the app when a
+const HANDLER = `
+
+  // Background URLSession relaunch handoff — the OS calls this to wake/relaunch the app when a
   // background upload's session events are ready, even if the app isn't running.
   public override func application(
     _ application: UIApplication,
@@ -28,9 +30,7 @@ const HANDLER = `  // Background URLSession relaunch handoff — the OS calls th
     } else {
       completionHandler()
     }
-  }
-
-${MARKER}`;
+  }${MARKER}`;
 
 function insertImport(contents) {
   if (contents.includes(IMPORT_LINE)) {

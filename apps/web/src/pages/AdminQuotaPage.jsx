@@ -173,7 +173,7 @@ export default function AdminQuotaPage() {
             pagination={{
               current: requestPage,
               pageSize: pageSize,
-              total: requestPagination?.totalItems || 0,
+              total: requestPagination?.total || 0,
               onChange: (p) =>
                 setSearchParams((prev) => {
                   prev.set(ADMIN_QUERY_PARAMS.REQUEST_PAGE, p);

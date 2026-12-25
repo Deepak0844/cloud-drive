@@ -84,7 +84,7 @@ export default function GlassDrawerContent({ items, nested = false, ...props }) 
   }
 
   const used = quotaData?.used_bytes ?? 0;
-  const total = quotaData?.quota_bytes ?? 1;
+  const total = quotaData?.quota_bytes || 1;
   const pct = Math.min((used / total) * 100, 100);
 
   const initials = me?.name
@@ -132,8 +132,8 @@ export default function GlassDrawerContent({ items, nested = false, ...props }) 
           ))}
         </View>
 
-        {/* Storage widget — non-admin only */}
-        {!isAdmin && (
+        {/* Storage widget — non-admin only, once the numbers are known */}
+        {!isAdmin && quotaData ? (
           <View className="mx-4 mt-6 p-4 rounded-2xl bg-glass-surface-bg">
             <View className="flex-row justify-between mb-2">
               <Text size="xs" className="text-secondary font-semibold uppercase tracking-wider">
@@ -150,7 +150,7 @@ export default function GlassDrawerContent({ items, nested = false, ...props }) 
               {NumberUtils.formatBytes(used)} of {NumberUtils.formatBytes(total)}
             </Text>
           </View>
-        )}
+        ) : null}
 
         {/* User footer */}
         {me ? (

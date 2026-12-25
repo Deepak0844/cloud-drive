@@ -1,4 +1,4 @@
-import { and, eq, inArray, like, ne, notInArray } from "drizzle-orm";
+import { and, eq, inArray, like, ne, notInArray, sql } from "drizzle-orm";
 
 import { db } from "@db/client";
 import { photoBackups, transfers } from "@db/schema/schema";
@@ -24,9 +24,14 @@ async function getKnownAssetIds() {
  */
 async function reconcileWithTransfers() {
   const finished = db.select({ id: transfers.fileId }).from(transfers).where(eq(transfers.status, "complete"));
+  const cloudFileId = db
+    .select({ id: transfers.cloudFileId })
+    .from(transfers)
+    .where(and(eq(transfers.fileId, photoBackups.assetId), eq(transfers.status, "complete")))
+    .limit(1);
   await db
     .update(photoBackups)
-    .set({ status: "backed_up", backedUpAt: new Date().toISOString() })
+    .set({ status: "backed_up", cloudFileId: sql`${cloudFileId}`, backedUpAt: new Date().toISOString() })
     .where(and(ne(photoBackups.status, "backed_up"), inArray(photoBackups.assetId, finished)));
 
   const assetIds = db.select({ id: photoBackups.assetId }).from(photoBackups);
@@ -54,12 +59,17 @@ function markBackedUp(assetId, cloudFileId) {
     .where(eq(photoBackups.assetId, assetId));
 }
 
+function clearAll() {
+  return db.delete(photoBackups);
+}
+
 const photoBackupsRepository = {
   insertMissing,
   getKnownAssetIds,
   reconcileWithTransfers,
   getPendingAssets,
   markBackedUp,
+  clearAll,
 };
 
 export default photoBackupsRepository;

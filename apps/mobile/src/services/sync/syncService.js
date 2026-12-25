@@ -1,6 +1,8 @@
+// Db
 import transfersRepository from "@db/repositories/transfersRepository";
+
+// Lib
 import uploadQueue from "@lib/uploadQueue";
-import backgroundTransfer from "@lib/backgroundTransfer";
 import nativeTransfer from "@lib/nativeTransfer";
 
 async function drainUploadQueue() {
@@ -8,31 +10,25 @@ async function drainUploadQueue() {
 }
 
 /**
- * Reconciles "active" transfer rows against native in-flight state instead of blindly re-invoking —
- * the native engine survives backgrounding, so "active" usually just means still genuinely running.
- * Only a row native confirms it does NOT own is restarted (e.g. the process was killed and the OS
- * restarted fresh): uploads go back to the queue, which also handles errors. "paused" rows are
- * excluded — auto-resuming them would defeat the Pause button.
+ * The native queue goes on while the app is closed, so an "active" row is usually still running. Only a row the
+ * native code does not know goes back: its process was ended during the transfer. Uploads are prepared again,
+ * because an iOS photo may need a new copy. "paused" rows stay paused until the user resumes them.
  */
 async function reconcileActiveTransfers() {
   const activeRows = await transfersRepository.getByStatus(["active"]);
   if (activeRows.length === 0) return;
 
   const nativeActiveTransferId = await nativeTransfer.getActiveTransferId();
-
-  for (const row of activeRows) {
-    if (row.id === nativeActiveTransferId) continue; // still genuinely running, leave it alone
-    if (row.type === "upload") {
-      await transfersRepository.updateStatus(row.id, "pending");
-    } else if (row.type === "download") {
-      backgroundTransfer
-        .download(row.fileId, row.url, row.name)
-        .catch(() => transfersRepository.markFailed(row.id, (row.retryCount ?? 0) + 1));
-    }
-  }
+  await Promise.all(
+    activeRows
+      .filter((row) => row.id !== nativeActiveTransferId)
+      .map((row) => transfersRepository.changeStatus(row.id, "active", row.type === "upload" ? "pending" : "queued"))
+  );
 }
 
 async function resumeTransfers() {
+  uploadQueue.retryPhotos();
+  await uploadQueue.finishMissedUploads();
   await reconcileActiveTransfers();
   await drainUploadQueue();
 }

@@ -19,6 +19,7 @@ export default function FileMoreButton({ onPress = () => {} }) {
       onPress={onPress}
       variant="ghost"
       size="sm"
+      accessibilityLabel="More actions"
     />
   );
 }

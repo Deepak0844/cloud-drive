@@ -27,19 +27,10 @@ const getFolderContentsQuery = () => ({
   transformResponse: FolderTransformer.transformFolderContents,
   infiniteQueryOptions: PagingUtils.infiniteQueryOptions,
   providesTags: [ApiTagTypes.FOLDERS, ApiTagTypes.FILES],
-  onQueryStarted: savePagesOffline((item) => ({
-    id: item.id,
-    parentId: item.parentId ?? item.folderId ?? null,
-    name: item.name,
-    type: item.type,
-    size: item.size ?? null,
-    mimeType: item.mimeType ?? null,
-    updatedAt: item.updatedAt ?? null,
-    isOffline: 0,
-  })),
+  onQueryStarted: savePagesOffline(),
 });
 
-// Without parentId the server returns the top-level folders only
+// Without parentId, search or isFavorite the server returns the top-level folders only
 const getFoldersQuery = () => ({
   query: (params) => ({ url: FolderUrls.list, params }),
   transformResponse: FolderTransformer.transformFolderList,
@@ -88,6 +79,36 @@ const moveFolderMutation = () => ({
   invalidatesTags: [ApiTagTypes.FOLDERS],
 });
 
+const copyFolderMutation = () => ({
+  query: ({ id, parentId }) => ({
+    url: UrlUtils.format(FolderUrls.copy, { id }),
+    method: HttpMethods.post,
+    body: { parentId },
+    suppressGlobalError: true,
+  }),
+  invalidatesTags: [ApiTagTypes.FOLDERS, ApiTagTypes.QUOTA],
+});
+
+const toggleFolderFavoriteMutation = () => ({
+  query: ({ id }) => ({
+    url: UrlUtils.format(FolderUrls.toggleFavorite, { id }),
+    method: HttpMethods.patch,
+  }),
+  invalidatesTags: [ApiTagTypes.FOLDERS],
+});
+
+// Sends the full list: the server replaces the tags
+const updateFolderTagsMutation = () => ({
+  query: ({ id, tags }) => ({
+    url: UrlUtils.format(FolderUrls.tags, { id }),
+    method: HttpMethods.patch,
+    body: { tags },
+    suppressGlobalError: true,
+  }),
+  transformResponse: FolderTransformer.transformFolderDetails,
+  invalidatesTags: [ApiTagTypes.FOLDERS, ApiTagTypes.TRASH],
+});
+
 // ---------------------------------------------------------------------------
 // Inject Endpoints
 // ---------------------------------------------------------------------------
@@ -101,6 +122,9 @@ export const folderApi = api.injectEndpoints({
     renameFolder: builder.mutation(renameFolderMutation()),
     deleteFolder: builder.mutation(deleteFolderMutation()),
     moveFolder: builder.mutation(moveFolderMutation()),
+    copyFolder: builder.mutation(copyFolderMutation()),
+    toggleFolderFavorite: builder.mutation(toggleFolderFavoriteMutation()),
+    updateFolderTags: builder.mutation(updateFolderTagsMutation()),
   }),
   overrideExisting: false,
 });
@@ -113,4 +137,7 @@ export const {
   useRenameFolderMutation,
   useDeleteFolderMutation,
   useMoveFolderMutation,
+  useCopyFolderMutation,
+  useToggleFolderFavoriteMutation,
+  useUpdateFolderTagsMutation,
 } = folderApi;

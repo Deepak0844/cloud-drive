@@ -257,7 +257,7 @@ function PhoneNavigator() {
 // ─── Tablet Drawer Navigator ──────────────────────────────────────────────────
 
 const Drawer = createDrawerNavigator();
-function TabletNavigator() {
+function TabletDrawerNavigator() {
   const isAdmin = useIsAdmin();
 
   const { normalTablet, admin } = useNavItemSets();
@@ -293,6 +293,26 @@ function TabletNavigator() {
         </>
       )}
     </Drawer.Navigator>
+  );
+}
+
+// The drawer screens that list files have no stack of their own, so the screens they open lie above
+// the drawer. The search button of a folder opened there needs the search screen beside it.
+const TabletRootStack = createNativeStackNavigator();
+function TabletNavigator() {
+  return (
+    <TabletRootStack.Navigator
+      screenOptions={{
+        headerShown: false,
+        contentStyle: { backgroundColor: "transparent" },
+        animation: "slide_from_right",
+      }}
+    >
+      <TabletRootStack.Screen name="Drawer" component={TabletDrawerNavigator} />
+      <TabletRootStack.Screen name={AppScreens.FILE_DETAIL} component={FileDetailScreen} />
+      <TabletRootStack.Screen name={AppScreens.FOLDER} component={FolderScreen} />
+      <TabletRootStack.Screen name={AppScreens.SEARCH} component={SearchScreen} />
+    </TabletRootStack.Navigator>
   );
 }
 

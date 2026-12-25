@@ -51,6 +51,7 @@ export default function FolderPickerSheet({
             onPress={() => setPath((prev) => prev.slice(0, -1))}
             variant="ghost"
             size="sm"
+            accessibilityLabel="Back"
           />
         ) : (
           <House size={16} color={colors.neutral.DEFAULT} />

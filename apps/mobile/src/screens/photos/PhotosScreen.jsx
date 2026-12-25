@@ -1,4 +1,4 @@
-import React, { useMemo } from "react";
+import React, { useMemo, useState } from "react";
 import { SectionList, View } from "react-native";
 
 // Rtk
@@ -9,6 +9,7 @@ import { AppScreens } from "@constants/appScreens";
 
 // Hooks
 import { usePagedList } from "@hooks/usePagedList";
+import { usePullToRefresh } from "@hooks/usePullToRefresh";
 import { useResponsive } from "@hooks/useResponsive";
 
 // Theme
@@ -19,17 +20,10 @@ import ScreenLayout from "@components/ui/screen/ScreenLayout";
 import GlassHeader from "@components/ui/header/GlassHeader";
 import Skeleton from "@components/ui/skeleton/Skeleton";
 import EmptyState from "@components/ui/empty-state/EmptyState";
-import Text from "@components/ui/text/Text";
 import DrawerMenuButton from "@components/ui/glass/DrawerMenuButton";
+import ItemActionSheets from "@screens/files/components/ItemActionSheets";
+import SectionHeader from "@screens/files/components/SectionHeader";
 import FileGrid from "./components/FileGrid";
-
-function SectionHeader({ title }) {
-  return (
-    <Text size="xs" className="text-secondary uppercase tracking-widest px-4 pt-4 pb-1 font-semibold">
-      {title}
-    </Text>
-  );
-}
 
 function chunkItems(arr, size) {
   const rows = [];
@@ -64,6 +58,11 @@ export default function PhotosScreen({ navigation = {} }) {
   const images = usePagedList(imagesQuery);
   const videos = usePagedList(videosQuery);
   const isLoading = imagesQuery.isLoading || videosQuery.isLoading;
+  const isError = imagesQuery.isError || videosQuery.isError;
+  const { isRefreshing, onRefresh } = usePullToRefresh(() =>
+    Promise.all([imagesQuery.refetch(), videosQuery.refetch()])
+  );
+  const [request, setRequest] = useState(null); // what ItemActionSheets has open
 
   const merged = useMemo(
     () => [...images.items, ...videos.items].sort((a, b) => new Date(b.createdAt ?? 0) - new Date(a.createdAt ?? 0)),
@@ -71,11 +70,6 @@ export default function PhotosScreen({ navigation = {} }) {
   );
 
   const sections = groupByMonth(merged, columns);
-
-  function handleRefresh() {
-    imagesQuery.refetch();
-    videosQuery.refetch();
-  }
 
   function handleEndReached() {
     images.loadMore();
@@ -100,20 +94,27 @@ export default function PhotosScreen({ navigation = {} }) {
                 <FileGrid
                   key={file.id}
                   file={file}
-                  onPress={() => navigation.navigate(AppScreens.FILE_DETAIL, { file })}
+                  onPress={() => navigation.navigate(AppScreens.FILE_DETAIL, { file, siblings: merged })}
+                  onLongPress={() => setRequest({ mode: "menu", items: [file] })}
                 />
               ))}
             </View>
           )}
           renderSectionHeader={({ section }) => <SectionHeader title={section.title} />}
-          refreshing={images.isRefreshing || videos.isRefreshing}
-          onRefresh={handleRefresh}
+          refreshing={isRefreshing}
+          onRefresh={onRefresh}
           onEndReached={handleEndReached}
           onEndReachedThreshold={0.5}
           stickySectionHeadersEnabled={false}
-          ListEmptyComponent={isLoading ? null : <EmptyState message="No photos yet" />}
+          ListEmptyComponent={
+            <EmptyState
+              message={isError ? "Your photos could not be loaded. Pull down to try again." : "No photos yet"}
+            />
+          }
         />
       </Skeleton>
+
+      <ItemActionSheets request={request} setRequest={setRequest} />
     </ScreenLayout>
   );
 }

@@ -15,10 +15,10 @@ export function useUploadQueue() {
   const [queueStatus, setQueueStatus] = useState({ pending: 0, active: 0, paused: 0 });
 
   const refreshStatus = useCallback(async () => {
-    const rows = await transfersRepository.getByStatus(["pending", "active", "paused"]);
+    const rows = await transfersRepository.getByStatus(["pending", "queued", "active", "paused"]);
     const uploads = rows.filter((r) => r.type === "upload" && !isPhotoTransfer(r.id));
     setQueueStatus({
-      pending: uploads.filter((r) => r.status === "pending").length,
+      pending: uploads.filter((r) => ["pending", "queued"].includes(r.status)).length,
       active: uploads.filter((r) => r.status === "active").length,
       paused: uploads.filter((r) => r.status === "paused").length,
     });

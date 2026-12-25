@@ -5,6 +5,9 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { Mail, Eye, EyeOff, User, Check, ChevronLeft } from "lucide-react-native";
 
+// Utils
+import { getPasswordError } from "@utils/passwordRules";
+
 // Theme
 import { useTheme } from "@theme/useTheme";
 
@@ -27,7 +30,10 @@ const schema = z
   .object({
     name: z.string().min(1, "Name is required"),
     email: z.email("Enter a valid email"),
-    password: z.string().min(1, "Password is required").min(12, "Password must be at least 12 characters"),
+    password: z.string().superRefine((password, ctx) => {
+      const message = getPasswordError(password);
+      if (message) ctx.addIssue({ code: "custom", message });
+    }),
     confirmPassword: z.string().min(1, "Please confirm your password"),
   })
   .refine((data) => data.password === data.confirmPassword, {
@@ -144,11 +150,12 @@ function RegisterForm({
         name="name"
         render={({ field: { onChange, onBlur, value } }) => (
           <View className="gap-1 mb-4">
-            <Text size="sm" bold className="text-secondary uppercase tracking-widest">
+            <Text size="sm" bold className="text-white/60 uppercase tracking-widest">
               Full name
             </Text>
             <Input isInvalid={!!errors.name} className="rounded-xl">
               <InputField
+                className="text-white"
                 placeholder="Your name"
                 autoComplete="name"
                 value={value}
@@ -173,11 +180,12 @@ function RegisterForm({
         name="email"
         render={({ field: { onChange, onBlur, value } }) => (
           <View className="gap-1 mb-4">
-            <Text size="sm" bold className="text-secondary uppercase tracking-widest">
+            <Text size="sm" bold className="text-white/60 uppercase tracking-widest">
               Email address
             </Text>
             <Input isInvalid={!!errors.email} className="rounded-xl">
               <InputField
+                className="text-white"
                 placeholder="email@example.com"
                 keyboardType="email-address"
                 autoCapitalize="none"
@@ -204,11 +212,12 @@ function RegisterForm({
         name="password"
         render={({ field: { onChange, onBlur, value } }) => (
           <View className="gap-1 mb-4">
-            <Text size="sm" bold className="text-secondary uppercase tracking-widest">
+            <Text size="sm" bold className="text-white/60 uppercase tracking-widest">
               Password
             </Text>
             <Input isInvalid={!!errors.password} className="rounded-xl">
               <InputField
+                className="text-white"
                 placeholder="At least 12 characters"
                 secureTextEntry={!showPassword}
                 autoComplete="new-password"
@@ -237,11 +246,12 @@ function RegisterForm({
           const isMatch = value.length > 0 && value === passwordValue;
           return (
             <View className="gap-1 mb-1">
-              <Text size="sm" bold className="text-secondary uppercase tracking-widest">
+              <Text size="sm" bold className="text-white/60 uppercase tracking-widest">
                 Confirm password
               </Text>
               <Input isInvalid={!!errors.confirmPassword} className="rounded-xl">
                 <InputField
+                  className="text-white"
                   placeholder="Repeat your password"
                   secureTextEntry={true}
                   autoComplete="new-password"
@@ -261,7 +271,7 @@ function RegisterForm({
         }}
       />
 
-      <Text size="xs" className="text-secondary leading-5 mt-2 mb-6">
+      <Text size="xs" className="text-white/60 leading-5 mt-2 mb-6">
         By creating an account you agree to our{" "}
         <Text size="xs" className="text-primary">
           Terms of Service

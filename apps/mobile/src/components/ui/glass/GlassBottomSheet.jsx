@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from "react";
-import { Modal, Pressable, View, Dimensions } from "react-native";
+import React, { useEffect, useRef, useState } from "react";
+import { Modal, Platform, Pressable, View, Dimensions, KeyboardAvoidingView } from "react-native";
+import { Overlay } from "@gluestack-ui/core/overlay/creator";
 import { Gesture, GestureDetector, GestureHandlerRootView } from "react-native-gesture-handler";
 import Animated, {
   useSharedValue,
@@ -10,6 +11,9 @@ import Animated, {
   Extrapolation,
 } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
+
+// Constants
+import { KeyboardBehavior } from "@constants/generalConstants";
 
 const SCREEN_HEIGHT = Dimensions.get("window").height;
 // Comfortably larger than any real sheet height, so the sheet fully clears the screen on close
@@ -28,7 +32,8 @@ const ANIMATION_DURATION = 220;
  * one doesn't cover, so gestures would otherwise be dropped.
  *
  * `presentation`:
- *  - "modal" (default): Modal-hosted with a dimming, touch-capturing backdrop — blocking, one at a time.
+ *  - "modal" (default): on top of everything with a dimming, touch-capturing backdrop — blocking, one at a time.
+ *    On Android an Overlay and not a Modal, because React Native does not report the keyboard to a Modal there.
  *  - "inline": no Modal, no backdrop — non-blocking, so content behind stays interactive and it can
  *    coexist with other sheets. Used by the upload progress sheet, which auto-presents while a
  *    picker's Modal is still dismissing (a Modal would be dropped by UIKit in that race).
@@ -40,17 +45,23 @@ export default function GlassBottomSheet({
   presentation = "modal",
 }) {
   const [mounted, setMounted] = useState(visible);
+  const isWanted = useRef(visible);
   const sheetY = useSharedValue(OFFSCREEN_Y);
 
+  // The end of a closing animation arrives a moment later. By then the sheet may have been opened again.
+  function unmountIfClosed() {
+    if (!isWanted.current) setMounted(false);
+  }
+
   useEffect(() => {
+    isWanted.current = visible;
     if (visible) {
       setMounted(true);
       sheetY.value = withTiming(0, { duration: ANIMATION_DURATION });
     } else {
-      // Guard on `finished`: a reopen cancels this animation with finished=false, and an unguarded
-      // setMounted(false) would clobber the reopen's setMounted(true), leaving the Modal unmounted.
+      // Guard on `finished`: a reopen cancels this animation with finished=false
       sheetY.value = withTiming(OFFSCREEN_Y, { duration: ANIMATION_DURATION }, (finished) => {
-        if (finished) scheduleOnRN(setMounted, false);
+        if (finished) scheduleOnRN(unmountIfClosed);
       });
     }
   }, [visible, sheetY]);
@@ -93,8 +104,12 @@ export default function GlassBottomSheet({
 
   if (!mounted) return null;
 
+  const isInline = presentation === "inline";
   const sheet = (
-    <Animated.View className="absolute inset-x-0 bottom-0 max-h-[90%] rounded-t-2xl bg-surface" style={sheetStyle}>
+    <Animated.View
+      className={`max-h-[90%] rounded-t-2xl bg-surface ${isInline ? "absolute inset-x-0 bottom-0" : ""}`}
+      style={sheetStyle}
+    >
       <GestureDetector gesture={panGesture}>
         <View className="py-md items-center">
           <View className="w-9 h-1 rounded-full bg-neutral-light" />
@@ -106,20 +121,35 @@ export default function GlassBottomSheet({
 
   // Inline: no Modal, no backdrop. Renders in the normal view hierarchy (under the app-root
   // GestureHandlerRootView, so gestures work without a nested one) and leaves content behind interactive.
-  if (presentation === "inline") {
+  if (isInline) {
     return sheet;
   }
 
-  return (
-    <Modal visible transparent animationType="none" statusBarTranslucent onRequestClose={dismiss}>
-      <GestureHandlerRootView className="flex-1">
-        <View className="absolute inset-0">
-          <Pressable className="absolute inset-0" onPress={dismiss}>
-            <Animated.View className="flex-1 bg-black" style={backdropStyle} />
-          </Pressable>
+  const content = (
+    <GestureHandlerRootView className="flex-1">
+      <View className="absolute inset-0">
+        <Pressable className="absolute inset-0" onPress={dismiss}>
+          <Animated.View className="flex-1 bg-black" style={backdropStyle} />
+        </Pressable>
+        {/* A field in the sheet has to stay above the keyboard */}
+        <KeyboardAvoidingView className="flex-1 justify-end" behavior={KeyboardBehavior} pointerEvents="box-none">
           {sheet}
-        </View>
-      </GestureHandlerRootView>
+        </KeyboardAvoidingView>
+      </View>
+    </GestureHandlerRootView>
+  );
+
+  if (Platform.OS === "android") {
+    return (
+      <Overlay isOpen onRequestClose={dismiss}>
+        {content}
+      </Overlay>
+    );
+  }
+
+  return (
+    <Modal visible transparent animationType="none" onRequestClose={dismiss}>
+      {content}
     </Modal>
   );
 }

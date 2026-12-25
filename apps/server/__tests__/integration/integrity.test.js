@@ -120,6 +120,29 @@ describe("Integrity of stored files", () => {
     expect(res.body.equals(content)).toBe(true);
   });
 
+  it("test_download_stoppedDownload_continuesWithTheRest", async () => {
+    const content = crypto.randomBytes(MB);
+    const file = await storeVideo(content);
+    const { headers } = await download(file).expect(200);
+
+    for (const version of [headers.etag, headers["last-modified"]]) {
+      const res = await download(file).set("Range", "bytes=700001-").set("If-Range", version).expect(206);
+      expect(res.headers["content-range"]).toBe(`bytes 700001-${MB - 1}/${MB}`);
+      expect(res.body.equals(content.subarray(700001))).toBe(true);
+    }
+  });
+
+  it("test_download_partOfAnotherVersionOrPastTheEnd_sendsTheWholeFile", async () => {
+    const content = crypto.randomBytes(MB);
+    const file = await storeVideo(content);
+
+    const changed = await download(file).set("Range", "bytes=700001-").set("If-Range", '"other"').expect(200);
+    const pastEnd = await download(file).set("Range", `bytes=${MB}-`).expect(200);
+
+    expect(changed.body.equals(content)).toBe(true);
+    expect(pastEnd.body.equals(content)).toBe(true);
+  });
+
   it("test_download_largeDamagedFile_neverArrivesComplete", async () => {
     const file = await storeVideo(crypto.randomBytes(LARGE));
     await damage(file);

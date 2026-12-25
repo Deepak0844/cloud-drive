@@ -15,11 +15,6 @@ const GRID_COLUMNS = 3;
  * Grid tile for the files browser's grid view. Previewable files show their
  * thumbnail; everything else falls back to a file icon + name.
  */
-// Categories the server can actually generate a thumbnail for
-// (see FileService.getOrGenerateThumbnail) — documents/archives/other return
-// no thumbnail, so they keep the icon+name fallback.
-const THUMBNAILABLE_PREFIXES = ["image/", "video/", "audio/"];
-
 export default function FileGridCell({
   file = null,
   selected = false,
@@ -31,7 +26,7 @@ export default function FileGridCell({
   const { colors } = useTheme();
   const tileSize = Math.floor((Dimensions.get("window").width - 16) / GRID_COLUMNS) - 4;
   const isVideo = Boolean(file?.mimeType?.startsWith("video/"));
-  const hasThumb = Boolean(file?.thumbnailUrl) && THUMBNAILABLE_PREFIXES.some((p) => file?.mimeType?.startsWith(p));
+  const hasThumb = Boolean(file?.thumbnailUrl);
 
   // The tap area and the menu button are siblings, not nested Pressables
   // — a Pressable inside another Pressable reliably loses its own touch
@@ -77,6 +72,8 @@ export default function FileGridCell({
         <Pressable
           onPress={onOpenMenu}
           hitSlop={8}
+          accessibilityRole="button"
+          accessibilityLabel="More actions"
           className="absolute top-1 left-2 w-6 h-6 rounded-full items-center justify-center bg-black/60"
         >
           <MoreVertical size={15} color={colors.neutral.foreground} />

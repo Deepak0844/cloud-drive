@@ -1,24 +1,19 @@
-import React, { useState, useEffect, useCallback } from "react";
-import { View, ScrollView, Alert, Pressable } from "react-native";
-import { Download, Share2, Star } from "lucide-react-native";
-import * as Sharing from "expo-sharing";
+import React, { useEffect, useState } from "react";
+import { ScrollView, View } from "react-native";
+import { ChevronLeft, ChevronRight, Star } from "lucide-react-native";
+import { useSelector } from "react-redux";
 
 // Rtk
-import { useToggleFileFavoriteMutation } from "@api/fileApi";
+import { useToggleFileFavoriteMutation, useTouchFileMutation } from "@api/fileApi";
 
 // Utils
-import { NumberUtils } from "@shared-utils/utils";
-
-// Db
-import transfersRepository from "@db/repositories/transfersRepository";
+import { DateUtils, NumberUtils } from "@shared-utils/utils";
 
 // Lib
-import backgroundTransfer from "@lib/backgroundTransfer";
-import nativeTransfer, { BusyError } from "@lib/nativeTransfer";
 import haptics from "@lib/haptics";
 
 // Hooks
-import { useAppStateActive } from "@hooks/useAppStateActive";
+import { useFileDownload } from "@hooks/useFileDownload";
 
 // Theme
 import { useTheme } from "@theme/useTheme";
@@ -29,159 +24,151 @@ import GlassHeader from "@components/ui/header/GlassHeader";
 import GlassCard from "@components/ui/glass/GlassCard";
 import Text from "@components/ui/text/Text";
 import IconButton from "@components/ui/icon-button/IconButton";
-import Button, { ButtonText } from "@components/ui/button/Button";
 import EmptyState from "@components/ui/empty-state/EmptyState";
 import OfflineToggle from "@components/offline/OfflineToggle";
-import ImageViewer from "@components/media/ImageViewer";
-import VideoPlayer from "@components/media/VideoPlayer";
-import AudioPlayer from "@components/media/AudioPlayer";
+import FilePreview from "@components/media/FilePreview";
+import FileDownloadActions from "@components/transfer/FileDownloadActions";
+import ItemDetailsSheet from "./components/ItemDetailsSheet";
 
-function MetaRow({ label = "", value = "" }) {
+function SiblingBar({ index = 0, count = 0, onPrevious = null, onNext = null }) {
+  const { colors } = useTheme();
+
   return (
-    <View className="flex-row justify-between py-2">
+    <View className="flex-row items-center justify-center gap-4 pt-2">
+      <IconButton
+        icon={<ChevronLeft size={24} color={colors.neutral.DEFAULT} />}
+        onPress={onPrevious}
+        disabled={!onPrevious}
+        accessibilityLabel="Previous file"
+      />
       <Text size="sm" className="text-secondary">
-        {label}
+        {index + 1} of {count}
       </Text>
-      <Text size="sm" className="font-medium max-w-[60%] text-right" numberOfLines={1}>
-        {value}
-      </Text>
+      <IconButton
+        icon={<ChevronRight size={24} color={colors.neutral.DEFAULT} />}
+        onPress={onNext}
+        disabled={!onNext}
+        accessibilityLabel="Next file"
+      />
     </View>
   );
 }
 
-function formatDate(ts) {
-  if (!ts) return "—";
-  return new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", year: "numeric" }).format(new Date(ts));
-}
-
-export default function FileDetailScreen({ navigation = {}, route = {} }) {
-  const { file: fileParam = null } = route.params ?? {};
+/** Everything about one file. The screen gives it a new `key` for every file, so no state is carried over. */
+function FileDetails({ file, index, count, onPrevious, onNext, onChange, onBack }) {
   const { colors } = useTheme();
-
-  // The full item travels via route params (web passes the file object the same
-  // way); favorite state is kept locally so the toggle reflects immediately.
-  const [file, setFile] = useState(fileParam);
-  const [downloading, setDownloading] = useState(false);
-  const [sharing, setSharing] = useState(false);
-  const [activeDownloadRow, setActiveDownloadRow] = useState(null);
-
+  const isOnline = useSelector((state) => state.offline.isOnline);
+  const [isScrollLocked, setIsScrollLocked] = useState(false);
+  const [showDetails, setShowDetails] = useState(false);
+  const fileDownload = useFileDownload(file);
   const [toggleFileFavorite] = useToggleFileFavoriteMutation();
+  const [touchFile] = useTouchFileMutation();
 
-  const isImage = file?.mimeType?.startsWith("image/");
-  const isVideo = file?.mimeType?.startsWith("video/");
-  const isAudio = file?.mimeType?.startsWith("audio/");
-  const isFavourite = file?.isFavorite ?? false;
-  const locationName = file?.folder?.name ?? null;
-
-  // previewUrl serves the raw decrypted file with AES-CTR range support. ExoPlayer sniffs content
-  // bytes to select the right extractor regardless of the Content-Type header.
-  const videoUri = file?.previewUrl;
-
-  // Tracks this file's in-progress download row (if any) so Pause/Resume/Stop controls can
-  // target it — native emits an event on every state change on both platforms.
-  const refreshDownloadRow = useCallback(async () => {
-    if (!file?.id) return;
-    const rows = await transfersRepository.getByStatus(["active", "paused"]);
-    const row = rows.find((r) => r.fileId === file.id && r.type === "download");
-    setActiveDownloadRow(row ?? null);
-  }, [file?.id]);
-
+  // Moves the file to the top of the recent files
   useEffect(() => {
-    refreshDownloadRow();
-    const unsubscribe = nativeTransfer.addTransferListener(refreshDownloadRow);
-    return unsubscribe;
-  }, [refreshDownloadRow]);
+    if (isOnline) touchFile({ id: file.id });
+  }, [isOnline, touchFile, file.id]);
 
-  // Native events fired while backgrounded are missed (JS suspended), so re-query on foreground.
-  useAppStateActive(refreshDownloadRow);
-
-  function handlePauseDownload() {
-    if (activeDownloadRow) nativeTransfer.pause(activeDownloadRow.id);
-  }
-
-  function handleStopDownload() {
-    if (activeDownloadRow) nativeTransfer.cancel(activeDownloadRow.id);
-  }
-
-  async function onDownload() {
-    if (!file?.downloadUrl) return;
-    setDownloading(true);
-    try {
-      const uri = await backgroundTransfer.download(file.id, file.downloadUrl, file.name);
-      if (!uri) return;
-      if (isImage || isVideo) {
-        await backgroundTransfer.saveToGallery(uri, file.mimeType);
-      }
-    } catch (ex) {
-      if (ex.message === "MEDIA_LIBRARY_PERMISSION_DENIED") {
-        Alert.alert(
-          "Permission required",
-          "Go to Settings → Privacy → Photos and grant access to save downloads to your Gallery."
-        );
-      } else if (ex instanceof BusyError) {
-        Alert.alert(
-          "Transfer in progress",
-          "Another upload or download is already running — try again once it finishes."
-        );
-      } else {
-        Alert.alert("Download failed", "This file may no longer be available.");
-      }
-    } finally {
-      setDownloading(false);
-    }
-  }
-
-  async function onShare() {
-    if (!file?.downloadUrl) return;
-    setSharing(true);
-    try {
-      const uri = await backgroundTransfer.download(file.id, file.downloadUrl, file.name);
-      if (!uri) return;
-      await Sharing.shareAsync(uri);
-    } catch (ex) {
-      if (ex instanceof BusyError) {
-        Alert.alert(
-          "Transfer in progress",
-          "Another upload or download is already running — try again once it finishes."
-        );
-      } else {
-        Alert.alert("Share failed", "This file may no longer be available.");
-      }
-    } finally {
-      setSharing(false);
-    }
-  }
-
-  async function handleToggleFavourite() {
-    if (!file?.id) return;
+  async function handleToggleFavorite() {
+    const isFavorite = file.isFavorite ?? false;
     haptics.success();
-    setFile((prev) => ({ ...prev, isFavorite: !prev.isFavorite }));
+    onChange({ isFavorite: !isFavorite });
     try {
       await toggleFileFavorite({ id: file.id }).unwrap();
     } catch {
-      setFile((prev) => ({ ...prev, isFavorite: !prev.isFavorite }));
+      onChange({ isFavorite });
     }
   }
 
-  const headerRight = file ? (
+  const isMedia = Boolean(file.mimeType?.startsWith("image/") || file.mimeType?.startsWith("video/"));
+  const summary = [
+    NumberUtils.formatBytes(file.size),
+    file.mimeType,
+    DateUtils.convertTimestampToDateFormat(file.updatedAt, "MMM D, YYYY"),
+  ];
+
+  const headerRight = (
     <View className="flex-row gap-1">
       <IconButton
         icon={
           <Star
             size={20}
-            color={isFavourite ? colors.warning.DEFAULT : colors.neutral.DEFAULT}
-            fill={isFavourite ? colors.warning.DEFAULT : "none"}
+            color={file.isFavorite ? colors.warning.DEFAULT : colors.neutral.DEFAULT}
+            fill={file.isFavorite ? colors.warning.DEFAULT : "none"}
           />
         }
-        onPress={handleToggleFavourite}
-        variant="ghost"
+        onPress={handleToggleFavorite}
         size="sm"
+        accessibilityLabel={file.isFavorite ? "Remove from favorites" : "Add to favorites"}
       />
       <OfflineToggle file={file} />
     </View>
-  ) : null;
+  );
 
-  if (!file) {
+  return (
+    <>
+      <GlassHeader title={file.name} onBack={onBack} right={headerRight} />
+
+      <ScrollView className="flex-1" scrollEnabled={!isScrollLocked}>
+        <FilePreview
+          file={file}
+          fileDownload={fileDownload}
+          onPrevious={onPrevious}
+          onNext={onNext}
+          onScrollLock={setIsScrollLocked}
+        />
+        {count > 1 ? <SiblingBar index={index} count={count} onPrevious={onPrevious} onNext={onNext} /> : null}
+
+        <GlassCard className="m-4" pressable onPress={() => setShowDetails(true)}>
+          <View className="flex-row items-center gap-2">
+            <View className="flex-1 gap-1">
+              <Text className="font-medium">{file.name}</Text>
+              <Text size="sm" className="text-secondary">
+                {summary.filter(Boolean).join(" · ")}
+              </Text>
+              <Text size="sm" className="text-secondary">
+                {file.tags?.length > 0 ? `Tags: ${file.tags.join(", ")}` : "No tags"}
+              </Text>
+              <Text size="sm" className="text-primary">
+                Details and tags
+              </Text>
+            </View>
+            <ChevronRight size={20} color={colors.neutral.DEFAULT} />
+          </View>
+        </GlassCard>
+
+        <FileDownloadActions fileDownload={fileDownload} isMedia={isMedia} />
+      </ScrollView>
+
+      <ItemDetailsSheet
+        item={file}
+        visible={showDetails}
+        onClose={() => setShowDetails(false)}
+        onTagsChange={(tags) => onChange({ tags })}
+      />
+    </>
+  );
+}
+
+/**
+ * Route params: `file`, and optionally `siblings`, the files of the list it was opened from, in the order of the list.
+ */
+export default function FileDetailScreen({ navigation = {}, route = {} }) {
+  const { file: openedFile = null, siblings = [] } = route.params ?? {};
+  const [openedId, setOpenedId] = useState(openedFile?.id);
+  // Changes made here, by file id: the files in the params stay as they were when the screen was opened
+  const [changes, setChanges] = useState({});
+
+  // The swipe to the previous file starts in the middle of the screen, where iOS 26 would go back
+  useEffect(() => {
+    navigation.setOptions({ fullScreenGestureEnabled: false });
+  }, [navigation]);
+
+  function handleChange(id, change) {
+    setChanges((prev) => ({ ...prev, [id]: { ...prev[id], ...change } }));
+  }
+
+  if (!openedFile) {
     return (
       <ScreenLayout>
         <GlassHeader title="File" onBack={() => navigation.goBack()} />
@@ -190,91 +177,25 @@ export default function FileDetailScreen({ navigation = {}, route = {} }) {
     );
   }
 
-  function renderPreview() {
-    if (isImage && file?.previewUrl) {
-      return <ImageViewer uri={file.previewUrl} />;
-    }
-    if (isVideo && videoUri) {
-      return <VideoPlayer uri={videoUri} fallbackUri={file?.hlsUrl} extension={file?.mimeType?.split("/")[1]} />;
-    }
-    if (isAudio && file?.downloadUrl) {
-      return <AudioPlayer uri={file.downloadUrl} />;
-    }
-    return (
-      <GlassCard className="m-4">
-        <Text size="sm" className="text-secondary text-center">
-          No preview available
-        </Text>
-      </GlassCard>
-    );
-  }
+  const siblingIndex = siblings.findIndex(({ id }) => id === openedId);
+  const files = siblingIndex === -1 ? [openedFile] : siblings;
+  const index = Math.max(0, siblingIndex);
+  const file = { ...files[index], ...changes[files[index].id] };
+  const previousFile = files[index - 1];
+  const nextFile = files[index + 1];
 
   return (
     <ScreenLayout>
-      <GlassHeader title={file.name ?? "File"} onBack={() => navigation.goBack()} right={headerRight} />
-
-      <ScrollView className="flex-1">
-        {renderPreview()}
-
-        <GlassCard className="m-4">
-          <MetaRow label="Name" value={file.name ?? "—"} />
-          <MetaRow label="Size" value={NumberUtils.formatBytes(file.size)} />
-          <MetaRow label="Type" value={file.mimeType ?? "—"} />
-          <MetaRow label="Created" value={formatDate(file.createdAt)} />
-          <MetaRow label="Modified" value={formatDate(file.updatedAt)} />
-          {locationName ? <MetaRow label="Location" value={locationName} /> : null}
-        </GlassCard>
-
-        <View className="px-4 gap-3 pb-4">
-          <Button size="lg" onPress={onDownload} disabled={downloading}>
-            <Download size={18} />
-            <ButtonText>{downloading ? "Downloading…" : "Download"}</ButtonText>
-          </Button>
-          {activeDownloadRow ? (
-            <View className="gap-1">
-              <View className="flex-row justify-between">
-                <Text size="xs" className="text-secondary">
-                  {activeDownloadRow.status === "paused" ? "Paused" : "Downloading…"}
-                </Text>
-                <Text size="xs" className="text-secondary">
-                  {activeDownloadRow.progress ?? 0}%
-                </Text>
-              </View>
-              <View className="h-1.5 bg-neutral-subtle rounded-full overflow-hidden">
-                <View
-                  className="h-full bg-primary rounded-full"
-                  style={{ width: `${activeDownloadRow.progress ?? 0}%` }}
-                />
-              </View>
-              <View className="flex-row justify-end gap-3">
-                {activeDownloadRow.status === "active" && (
-                  <Pressable onPress={handlePauseDownload} className="px-2 py-1">
-                    <Text size="xs" className="text-primary">
-                      Pause
-                    </Text>
-                  </Pressable>
-                )}
-                {activeDownloadRow.status === "paused" && (
-                  <Pressable onPress={onDownload} className="px-2 py-1">
-                    <Text size="xs" className="text-primary">
-                      Resume
-                    </Text>
-                  </Pressable>
-                )}
-                <Pressable onPress={handleStopDownload} className="px-2 py-1">
-                  <Text size="xs" className="text-primary">
-                    Stop
-                  </Text>
-                </Pressable>
-              </View>
-            </View>
-          ) : null}
-          <Button variant="outline" size="lg" onPress={onShare} disabled={sharing}>
-            <Share2 size={18} />
-            <ButtonText>{sharing ? "Preparing…" : "Share"}</ButtonText>
-          </Button>
-        </View>
-      </ScrollView>
+      <FileDetails
+        key={file.id}
+        file={file}
+        index={index}
+        count={files.length}
+        onPrevious={previousFile ? () => setOpenedId(previousFile.id) : null}
+        onNext={nextFile ? () => setOpenedId(nextFile.id) : null}
+        onChange={(change) => handleChange(file.id, change)}
+        onBack={() => navigation.goBack()}
+      />
     </ScreenLayout>
   );
 }
