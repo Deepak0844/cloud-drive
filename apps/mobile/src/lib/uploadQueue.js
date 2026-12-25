@@ -135,10 +135,12 @@ async function drainQueue() {
   try {
     do {
       drainRequested = false;
-      if (!(await _queueRows(await _getRowsToQueue()))) break;
+      const canContinue = await _queueRows(await _getRowsToQueue());
+      // Also without new rows: files that already wait in the queue continue. No await may follow this one
+      // inside the run, or a request that arrives meanwhile would be missed.
+      await nativeTransfer.runQueue();
+      if (!canContinue) break;
     } while (drainRequested);
-    // Also without new rows: files that already wait in the queue continue
-    await nativeTransfer.runQueue();
   } finally {
     isDraining = false;
   }

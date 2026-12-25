@@ -41,6 +41,8 @@ internal class TransferNotifications(private val context: Context) {
       // Android 16 shows it as a Live Update in the status bar; older versions ignore both
       builder.setRequestPromotedOngoing(true).setShortCriticalText("$percent%")
     }
+    // Android 16 folds two notifications of an app into one line, which would hide the progress and the buttons
+    if (lastProgress == null) manager.cancel(FINISHED_ID)
     val notification = builder.build()
     lastProgress = notification
     manager.notify(PROGRESS_ID, notification)

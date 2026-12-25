@@ -1,8 +1,6 @@
 package expo.modules.backgroundchunktransfer
 
-import android.content.ContentValues
 import android.content.Context
-import android.database.sqlite.SQLiteDatabase
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.BatteryManager
@@ -94,45 +92,36 @@ internal class TransferQueue(private val context: Context) {
   private fun changeOne(id: String, from: String, to: String): TransferRow? =
     TransferDatabase.use(context, emptyList()) { changeAll(it, "id = ? AND status IN ($from)", to, id) }.firstOrNull()
 
-  private fun changeAll(db: SQLiteDatabase, where: String, status: String, vararg args: String): List<TransferRow> {
-    db.beginTransaction()
-    try {
-      val rows = select(db, where, args)
+  private fun changeAll(
+    db: ExpoSqliteConnection,
+    where: String,
+    status: String,
+    vararg args: String
+  ): List<TransferRow> =
+    TransferDatabase.transaction(db) {
+      val rows = select(db, where, args.asList())
       if (rows.isNotEmpty()) {
-        val values = ContentValues().apply {
-          put("status", status)
-          if (status == TransferStatus.QUEUED) putNull("error_message")
-          put("updated_at", TransferDatabase.nowIso())
-        }
-        db.update("transfers", values, where, args)
+        val values = if (status == TransferStatus.QUEUED) mapOf("status" to status, "error_message" to null)
+        else mapOf("status" to status)
+        TransferDatabase.update(db, values, where, args.asList())
       }
-      db.setTransactionSuccessful()
-      return rows
-    } finally {
-      db.endTransaction()
+      rows
     }
+
+  private fun claim(db: ExpoSqliteConnection, row: TransferRow): Boolean {
+    val values = mapOf("status" to TransferStatus.ACTIVE, "error_message" to null)
+    return TransferDatabase.update(db, values, "id = ? AND $IS_QUEUED", listOf(row.id)) == 1
   }
 
-  private fun claim(db: SQLiteDatabase, row: TransferRow): Boolean {
-    val values = ContentValues().apply {
-      put("status", TransferStatus.ACTIVE)
-      putNull("error_message")
-      put("updated_at", TransferDatabase.nowIso())
-    }
-    return db.update("transfers", values, "id = ? AND $IS_QUEUED", arrayOf(row.id)) == 1
-  }
+  private fun first(db: ExpoSqliteConnection, where: String): TransferRow? =
+    select(db, "$where ORDER BY $IS_PHOTO, created_at LIMIT 1", emptyList()).firstOrNull()
 
-  private fun first(db: SQLiteDatabase, where: String): TransferRow? =
-    select(db, "$where ORDER BY $IS_PHOTO, created_at LIMIT 1", emptyArray()).firstOrNull()
-
-  private fun select(db: SQLiteDatabase, where: String, args: Array<out String>): List<TransferRow> =
-    db.rawQuery("SELECT ${TransferRow.COLUMNS} FROM transfers WHERE $where", args).use { cursor ->
-      generateSequence { if (cursor.moveToNext()) TransferRow.fromCursor(cursor) else null }.toList()
-    }
+  private fun select(db: ExpoSqliteConnection, where: String, args: List<String>): List<TransferRow> =
+    db.query("SELECT ${TransferRow.COLUMNS} FROM transfers WHERE $where", args).map(TransferRow::fromValues)
 
   private fun count(where: String): Int =
     TransferDatabase.use(context, 0) { db ->
-      db.rawQuery("SELECT COUNT(*) FROM transfers WHERE $where", null).use { if (it.moveToFirst()) it.getInt(0) else 0 }
+      (db.query("SELECT COUNT(*) FROM transfers WHERE $where", emptyList<Any>())[0][0] as Number).toInt()
     }
 
   /** The column of the first rule of this row that is not met. */
