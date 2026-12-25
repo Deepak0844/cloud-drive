@@ -39,7 +39,7 @@ export default function FileActionSheet({ file, onClose = () => {}, onRequest = 
     onClose();
     // Images and videos go to the gallery. Without a copy the download was stopped or has failed.
     const isInGallery = file.mimeType?.startsWith("image/") || file.mimeType?.startsWith("video/");
-    if (!isInGallery && getLocalUri(file.id)) {
+    if (!isInGallery && getLocalUri(file)) {
       Alert.alert("Downloaded", file.name, [
         { text: "Close", style: "cancel" },
         { text: "Open", onPress: open },

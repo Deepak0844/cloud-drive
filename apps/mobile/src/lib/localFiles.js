@@ -7,14 +7,25 @@ function _getDirectory(fileId) {
   return new Directory(Paths.document, "downloads", fileId);
 }
 
-/** @returns {string|null} address of the complete copy of a file on this phone */
-export function getLocalUri(fileId) {
-  const directory = _getDirectory(fileId);
+/**
+ * A copy that is smaller than the file was cut off: earlier versions wrote to the final name from the first byte.
+ *
+ * @param {{ id: string, size: number|null }} file
+ * @returns {string|null} address of the complete copy on this phone
+ */
+export function getLocalUri({ id, size }) {
+  const directory = _getDirectory(id);
   if (!directory.exists) return null;
-  return directory.list().find(({ uri }) => !uri.endsWith(UNFINISHED_SUFFIX))?.uri ?? null;
+  const isComplete = (copy) => !copy.uri.endsWith(UNFINISHED_SUFFIX) && copy.size >= (size ?? 0);
+  return directory.list().find(isComplete)?.uri ?? null;
 }
 
 export function deleteLocalFile(fileId) {
   const directory = _getDirectory(fileId);
+  if (directory.exists) directory.delete();
+}
+
+export function deleteAllLocalFiles() {
+  const directory = new Directory(Paths.document, "downloads");
   if (directory.exists) directory.delete();
 }

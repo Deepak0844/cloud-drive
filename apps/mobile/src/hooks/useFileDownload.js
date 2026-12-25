@@ -52,7 +52,7 @@ export function useFileDownload(file) {
   async function runWithCopy(action, failureTitle, onCopyReady) {
     setBusyAction(action);
     try {
-      const uri = getLocalUri(file.id) ?? (await backgroundTransfer.download(file.id, file.downloadUrl, file.name));
+      const uri = getLocalUri(file) ?? (await backgroundTransfer.download(file.id, file.downloadUrl, file.name));
       if (uri) await onCopyReady(uri); // null: the user paused or stopped the download
     } catch (ex) {
       if (ex.message === "MEDIA_LIBRARY_PERMISSION_DENIED") {
@@ -80,7 +80,7 @@ export function useFileDownload(file) {
   }
 
   return {
-    localUri: getLocalUri(file.id),
+    localUri: getLocalUri(file),
     activeRow,
     busyAction,
     download,

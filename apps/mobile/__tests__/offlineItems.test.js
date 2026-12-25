@@ -64,4 +64,12 @@ describe("offline items", () => {
     await itemsRepository.unmarkOffline("f2");
     expect(await itemsRepository.getMarkedFile("f2")).toEqual([]);
   });
+
+  it("does not list a wanted file as offline and keeps the wish when its list is saved again", async () => {
+    await itemsRepository.wantOffline(rootFile);
+    await itemsRepository.upsertItems([rootFile]);
+
+    expect(await itemsRepository.getMarkedFiles()).toEqual([]);
+    expect(await itemsRepository.getWantedFiles()).toMatchObject([{ id: "f1" }]);
+  });
 });

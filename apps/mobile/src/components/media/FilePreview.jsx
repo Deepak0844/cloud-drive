@@ -35,7 +35,7 @@ import VideoPlayer from "./VideoPlayer";
 export default function FilePreview({ file, fileDownload, onPrevious = null, onNext = null, onScrollLock = () => {} }) {
   const isOnline = useSelector((state) => state.offline.isOnline);
   // Looked up once, so that a download that finishes does not restart what is playing
-  const [localUri] = useState(() => getLocalUri(file.id));
+  const [localUri] = useState(() => getLocalUri(file));
   const [failedUris, setFailedUris] = useState([]);
 
   const mimeType = file.mimeType ?? "";
