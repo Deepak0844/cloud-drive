@@ -34,6 +34,13 @@ final class TransferHttp {
     }
   }
 
+  /// The sign-in to use instead of a refused one.
+  struct Renewal {
+    let token: String
+    // False if JavaScript had stored it, perhaps long ago: it may have expired as well, so a 401 is no final answer
+    let isNew: Bool
+  }
+
   static let retryDelays: [TimeInterval] = [2, 5]
 
   /// Called when a cancelled request or a renewal has ended.
@@ -44,7 +51,7 @@ final class TransferHttp {
   // Kept in memory, because the keychain cannot be read while the phone is locked
   private var accessToken: String?
   private var runningCalls: [ObjectIdentifier: Call] = [:]
-  private var refreshWaiters: [(Result<String, TransferFailure>) -> Void] = []
+  private var refreshWaiters: [(Result<Renewal, TransferFailure>) -> Void] = []
 
   init(queue: DispatchQueue) {
     self.queue = queue
@@ -90,11 +97,11 @@ final class TransferHttp {
   }
 
   /// Gets a token to use instead of `rejected`, which the server answered with 401.
-  func renewToken(rejected: String?, completion: @escaping (Result<String, TransferFailure>) -> Void) {
+  func renewToken(rejected: String?, completion: @escaping (Result<Renewal, TransferFailure>) -> Void) {
     // JavaScript renews the sign-in as well
     if case .found(let stored) = SecureStoreReader.read(key: "access_token"), stored != rejected {
       accessToken = stored
-      return completion(.success(stored))
+      return completion(.success(Renewal(token: stored, isNew: false)))
     }
     refreshWaiters.append(completion)
     if refreshWaiters.count == 1 {
@@ -120,13 +127,14 @@ final class TransferHttp {
     accessToken = try? result.get()
     let waiters = refreshWaiters
     refreshWaiters = []
-    waiters.forEach { $0(result) }
+    let renewal = result.map { Renewal(token: $0, isNew: true) }
+    waiters.forEach { $0(renewal) }
     onSettled?()
   }
 
   // MARK: - Requests
 
-  /// Sends JSON and returns the `data` part of the answer. Renews the sign-in once, and tries again after 2
+  /// Sends JSON and returns the `data` part of the answer. Gets one new sign-in at most, and tries again after 2
   /// and 5 seconds without a connection or if the server fails.
   ///
   /// - Parameter isRepeatable: false if an answer 500 means that sending the same again cannot work.
@@ -195,7 +203,7 @@ final class TransferHttp {
       renewToken(rejected: token) { [weak self] result in
         guard !call.isCancelled else { return }
         switch result {
-        case .success: self?.send(call, attempt: attempt, hasRenewed: true)
+        case .success(let renewal): self?.send(call, attempt: attempt, hasRenewed: renewal.isNew)
         case .failure(let failure): call.completion(.failure(failure))
         }
       }
