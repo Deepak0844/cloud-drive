@@ -64,7 +64,9 @@ export const uploadFile = asyncHandler(async (req, res) => {
 });
 
 export const downloadFile = asyncHandler(async (req, res) => {
-  const { file, plaintextKey, iv } = await FileService.getFileWithKey(req.user.id, req.params.id, { skipLarge: true });
+  const { file, plaintextKey, iv } = await FileService.getFileWithKey(req.user.id, req.params.id, {
+    skipLarge: !req.headers.range, // the rest of a file cannot be checked while it is sent
+  });
 
   if (!fs.existsSync(file.storage_path)) {
     return ResponseUtils.error(res, ErrorMessages.PHYSICAL_FILE_NOT_FOUND, HttpStatus.NOT_FOUND);
@@ -74,17 +76,24 @@ export const downloadFile = asyncHandler(async (req, res) => {
   await file.save();
 
   const source = await fs.promises.open(file.storage_path); // before the headers, so a failure is reported
-  const decipherStream = CryptoUtils.getDecipherStream(plaintextKey, iv);
+  const stat = await source.stat();
+  const start = StreamingUtils.getResumeOffset(req.headers, stat);
   const encodedName = encodeURIComponent(file.original_name || file.name);
   res.setHeader("Content-Type", file.mime_type || "application/octet-stream");
   res.setHeader("Content-Disposition", `attachment; filename*=UTF-8''${encodedName}`);
-  res.setHeader("Content-Length", file.size_bytes);
+  res.setHeader("Content-Length", file.size_bytes - start);
+  res.setHeader("Cache-Control", "private, no-store");
+  res.set(StreamingUtils.getVersionHeaders(stat));
+  if (start > 0) {
+    res.status(HttpStatus.PARTIAL_CONTENT);
+    res.setHeader("Content-Range", `bytes ${start}-${file.size_bytes - 1}/${file.size_bytes}`);
+  }
 
   try {
     await pipeline(
-      source.createReadStream(),
-      IntegrityUtils.createCheckStream(file, plaintextKey),
-      decipherStream,
+      source.createReadStream({ start }),
+      ...(start === 0 ? [IntegrityUtils.createCheckStream(file, plaintextKey)] : []),
+      CryptoUtils.getDecipherForRange(plaintextKey, iv, start),
       res
     );
   } catch (ex) {

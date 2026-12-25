@@ -5,6 +5,37 @@ import logger from "#utils/logger.js";
 import CryptoUtils from "#utils/cryptoUtils.js";
 
 /**
+ * Headers a client needs to continue a stopped download. iOS's
+ * URLSessionDownloadTask.cancel(byProducingResumeData:) silently refuses to produce resume data unless the
+ * response carries an ETag or Last-Modified — without one, a paused background download on iOS restarts from
+ * byte 0 instead of resuming. Send them together with "no-store": they are not meant for caching.
+ *
+ * @param {import("fs").Stats} stat - Of the stored file
+ */
+function getVersionHeaders(stat) {
+  return {
+    "Accept-Ranges": "bytes",
+    ETag: `"${stat.size}-${stat.mtimeMs}"`,
+    "Last-Modified": stat.mtime.toUTCString(),
+  };
+}
+
+/**
+ * Where to continue a stopped download. Only "from byte n to the end" is supported.
+ *
+ * @param {object} requestHeaders
+ * @param {import("fs").Stats} stat - Of the stored file
+ * @returns {number} the first byte to send, 0 for the whole file. That is also the answer if the file is not the
+ *   one the client has a part of.
+ */
+function getResumeOffset({ range, "if-range": ifRange }, stat) {
+  const offset = Number(/^bytes=(\d+)-$/.exec(range ?? "")?.[1] ?? 0);
+  const { ETag, "Last-Modified": lastModified } = getVersionHeaders(stat);
+  const isSameFile = !ifRange || ifRange === ETag || ifRange === lastModified;
+  return isSameFile && offset < stat.size ? offset : 0;
+}
+
+/**
  * Serve a file using HTTP 206 Partial Content (YouTube-style progressive streaming)
  * with on-the-fly AES-256-CTR decryption!
  *
@@ -22,14 +53,8 @@ function serveWithRange(res, filePath, mimeType, rangeHeader, userKey, iv) {
   const sharedHeaders = {
     "Content-Type": mimeType,
     "Content-Disposition": "inline",
-    "Accept-Ranges": "bytes",
     "Cache-Control": "private, no-store", // no-store prevents caching error responses
-    // iOS's URLSessionDownloadTask.cancel(byProducingResumeData:) silently refuses to produce
-    // resume data unless the response carries an ETag or Last-Modified — without one, a paused
-    // background download on iOS restarts from byte 0 instead of resuming. no-store above means
-    // these headers only serve that validation purpose here, not actual response caching.
-    ETag: `"${fileSize}-${stat.mtimeMs}"`,
-    "Last-Modified": stat.mtime.toUTCString(),
+    ...getVersionHeaders(stat),
   };
 
   let fileStream;
@@ -78,6 +103,8 @@ function serveWithRange(res, filePath, mimeType, rangeHeader, userKey, iv) {
 }
 
 const StreamingUtils = {
+  getVersionHeaders,
+  getResumeOffset,
   serveWithRange,
 };
 
