@@ -37,8 +37,6 @@ export default function CreateFolderDialog({ visible = false, parentId = null, o
       onClose={onClose}
       size="md"
       title="New folder"
-      contentClassName="bg-surface rounded-2xl p-2"
-      footerClassName="gap-3 mt-2"
       onCancel={onClose}
       onConfirm={handleConfirm}
       confirmLabel="Create"

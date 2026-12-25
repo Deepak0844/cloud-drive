@@ -43,8 +43,6 @@ function RenameDialog({ item, onClose = () => {} }) {
       onClose={onClose}
       size="md"
       title={isFolder ? "Rename folder" : "Rename file"}
-      contentClassName="bg-surface rounded-2xl p-2"
-      footerClassName="gap-3 mt-2"
       onConfirm={handleConfirm}
       confirmLabel="Save"
     >
@@ -77,8 +75,6 @@ function DeleteDialog({ item, onClose = () => {} }) {
       onClose={onClose}
       size="md"
       title={isFolder ? "Delete folder" : "Delete file"}
-      contentClassName="bg-surface rounded-2xl p-2"
-      footerClassName="gap-3 mt-2"
       onConfirm={handleConfirm}
       confirmLabel="Delete"
       confirmVariant="destructive"

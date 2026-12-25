@@ -185,7 +185,7 @@ export default function NotificationsScreen({ navigation = {} }) {
         confirmVariant="destructive"
         confirmLoading={isDeletingAll}
       >
-        <Text size="sm" className="text-secondary py-3">
+        <Text size="sm" className="text-secondary">
           This cannot be undone.
         </Text>
       </Dialog>

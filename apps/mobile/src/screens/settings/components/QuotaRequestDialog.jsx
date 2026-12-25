@@ -58,8 +58,6 @@ export default function QuotaRequestDialog({ visible = false, onClose = () => {}
       onClose={onClose}
       size="md"
       title="Request Additional Storage"
-      contentClassName="bg-surface rounded-2xl p-2"
-      footerClassName="gap-3 mt-2"
       onCancel={onClose}
       onConfirm={handleConfirm}
       confirmLabel="Send Request"

@@ -33,7 +33,7 @@ const alertDialogStyle = tva({
 });
 
 const alertDialogContentStyle = tva({
-  base: "bg-background rounded-lg overflow-hidden border border-border p-6",
+  base: "bg-surface rounded-2xl overflow-hidden border border-border p-5",
   parentVariants: {
     size: {
       xs: "w-[60%] max-w-[360px]",
@@ -45,8 +45,8 @@ const alertDialogContentStyle = tva({
   },
 });
 
-const alertDialogHeaderStyle = tva({ base: "justify-between items-center flex-row" });
-const alertDialogFooterStyle = tva({ base: "flex-row justify-end items-center gap-3" });
+const alertDialogHeaderStyle = tva({ base: "justify-between items-center flex-row mb-3" });
+const alertDialogFooterStyle = tva({ base: "flex-row justify-end items-center gap-3 mt-4" });
 const alertDialogBodyStyle = tva({ base: "" });
 const alertDialogBackdropStyle = tva({ base: "absolute left-0 top-0 right-0 bottom-0 bg-black/50 web:cursor-default" });
 
@@ -104,13 +104,11 @@ export function Dialog({
   title = "",
   footer = null,
   children = null,
-  contentClassName,
-  footerClassName,
   onCancel,
   cancelLabel = "Cancel",
   onConfirm,
   confirmLabel = "Confirm",
-  confirmVariant = "primary",
+  confirmVariant = "default",
   confirmLoading = false,
   confirmDisabled = false,
 }) {
@@ -131,14 +129,14 @@ export function Dialog({
   return (
     <AlertDialog isOpen={isOpen} onClose={onClose}>
       <AlertDialogBackdrop />
-      <AlertDialogContent size={size} className={contentClassName}>
+      <AlertDialogContent size={size}>
         {title ? (
           <AlertDialogHeader>
             <Text bold>{title}</Text>
           </AlertDialogHeader>
         ) : null}
         {children ? <AlertDialogBody>{children}</AlertDialogBody> : null}
-        {resolvedFooter ? <AlertDialogFooter className={footerClassName}>{resolvedFooter}</AlertDialogFooter> : null}
+        {resolvedFooter ? <AlertDialogFooter>{resolvedFooter}</AlertDialogFooter> : null}
       </AlertDialogContent>
     </AlertDialog>
   );
