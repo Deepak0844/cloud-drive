@@ -1,13 +1,15 @@
 import { createSlice } from "@reduxjs/toolkit";
 
+const initialState = {
+  enabled: false,
+  wifiOnly: true,
+  chargingOnly: false,
+  lastBackupTimestamp: null,
+};
+
 const photoBackupSlice = createSlice({
   name: "photoBackup",
-  initialState: {
-    enabled: false,
-    wifiOnly: true,
-    chargingOnly: false,
-    lastBackupTimestamp: null,
-  },
+  initialState,
   reducers: {
     setBackupEnabled: (state, { payload }) => {
       state.enabled = payload;
@@ -21,9 +23,11 @@ const photoBackupSlice = createSlice({
     setLastBackupTimestamp: (state, { payload }) => {
       state.lastBackupTimestamp = payload;
     },
+    resetPhotoBackup: () => initialState,
   },
 });
 
-export const { setBackupEnabled, setWifiOnly, setChargingOnly, setLastBackupTimestamp } = photoBackupSlice.actions;
+export const { setBackupEnabled, setWifiOnly, setChargingOnly, setLastBackupTimestamp, resetPhotoBackup } =
+  photoBackupSlice.actions;
 
 export default photoBackupSlice.reducer;
