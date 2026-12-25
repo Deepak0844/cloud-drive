@@ -76,7 +76,7 @@ function useNavItemSets() {
         accentColor: colors.primary.DEFAULT,
       },
       { screen: AppScreens.ADMIN_USERS, icon: Users, label: "Users", accentColor: colors.primary.DEFAULT },
-      { screen: AppScreens.ADMIN_QUOTA, icon: Gauge, label: "Quota Request", accentColor: colors.primary.DEFAULT },
+      { screen: AppScreens.ADMIN_QUOTA, icon: Gauge, label: "Quota Requests", accentColor: colors.primary.DEFAULT },
       { screen: AppScreens.SETTINGS, icon: Settings, label: "Settings", accentColor: colors.neutral.DEFAULT },
     ],
   };
@@ -154,6 +154,7 @@ function AdminTabNavigator() {
         name={AppScreens.ADMIN_DASHBOARD}
         component={AdminDashboardScreen}
         options={{
+          title: "Dashboard",
           tabBarIcon: ({ color, size }) => <LayoutDashboard color={color} size={size} />,
           tabBarActiveTintColor: colors.primary.DEFAULT,
         }}
@@ -162,6 +163,7 @@ function AdminTabNavigator() {
         name={AppScreens.ADMIN_USERS}
         component={AdminUsersScreen}
         options={{
+          title: "Users",
           tabBarIcon: ({ color, size }) => <Users color={color} size={size} />,
           tabBarActiveTintColor: colors.primary.DEFAULT,
         }}
@@ -170,6 +172,7 @@ function AdminTabNavigator() {
         name={AppScreens.ADMIN_QUOTA}
         component={AdminQuotaScreen}
         options={{
+          title: "Quota Requests",
           tabBarIcon: ({ color, size }) => <Gauge color={color} size={size} />,
           tabBarActiveTintColor: colors.primary.DEFAULT,
         }}
