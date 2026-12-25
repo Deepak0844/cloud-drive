@@ -72,6 +72,9 @@ module.exports = {
           surface: { bg: "var(--glass-surface-bg)", border: "var(--glass-surface-border)" },
         },
       },
+      fontSize: {
+        "2xs": ["10px", { lineHeight: "14px" }], // the size of the smallest labels in the web app
+      },
       fontFamily: {
         sans: ["Outfit", "System"], // Keep in sync with typography.fontFamily.sans
         mono: ["Courier New"],
