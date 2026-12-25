@@ -9,6 +9,7 @@ import { AppScreens } from "@constants/appScreens";
 
 // Hooks
 import { usePagedList } from "@hooks/usePagedList";
+import { usePullToRefresh } from "@hooks/usePullToRefresh";
 import { useResponsive } from "@hooks/useResponsive";
 
 // Theme
@@ -58,6 +59,9 @@ export default function PhotosScreen({ navigation = {} }) {
   const videos = usePagedList(videosQuery);
   const isLoading = imagesQuery.isLoading || videosQuery.isLoading;
   const isError = imagesQuery.isError || videosQuery.isError;
+  const { isRefreshing, onRefresh } = usePullToRefresh(() =>
+    Promise.all([imagesQuery.refetch(), videosQuery.refetch()])
+  );
   const [request, setRequest] = useState(null); // what ItemActionSheets has open
 
   const merged = useMemo(
@@ -66,11 +70,6 @@ export default function PhotosScreen({ navigation = {} }) {
   );
 
   const sections = groupByMonth(merged, columns);
-
-  function handleRefresh() {
-    imagesQuery.refetch();
-    videosQuery.refetch();
-  }
 
   function handleEndReached() {
     images.loadMore();
@@ -102,8 +101,8 @@ export default function PhotosScreen({ navigation = {} }) {
             </View>
           )}
           renderSectionHeader={({ section }) => <SectionHeader title={section.title} />}
-          refreshing={images.isRefreshing || videos.isRefreshing}
-          onRefresh={handleRefresh}
+          refreshing={isRefreshing}
+          onRefresh={onRefresh}
           onEndReached={handleEndReached}
           onEndReachedThreshold={0.5}
           stickySectionHeadersEnabled={false}

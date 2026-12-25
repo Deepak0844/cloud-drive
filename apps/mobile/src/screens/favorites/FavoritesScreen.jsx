@@ -8,6 +8,7 @@ import { useGetFoldersQuery } from "@api/folderApi";
 // Hooks
 import { useItemSelection } from "@hooks/useItemSelection";
 import { usePagedList } from "@hooks/usePagedList";
+import { usePullToRefresh } from "@hooks/usePullToRefresh";
 
 // Constants
 import { AppScreens } from "@constants/appScreens";
@@ -31,9 +32,12 @@ import SelectableRow from "@screens/files/components/SelectableRow";
 export default function FavoritesScreen({ navigation = {} }) {
   const { colors } = useTheme();
   const filesQuery = useGetFilesInfiniteQuery({ isFavorite: true });
-  const { items: files, isRefreshing, loadMore } = usePagedList(filesQuery);
+  const { items: files, loadMore } = usePagedList(filesQuery);
   // The server returns every favorite folder at once; only the files are paged
   const foldersQuery = useGetFoldersQuery({ isFavorite: true });
+  const { isRefreshing, onRefresh } = usePullToRefresh(() =>
+    Promise.all([filesQuery.refetch(), foldersQuery.refetch()])
+  );
   const { selected, isSelecting, isSelected, toggle, clear } = useItemSelection();
   const [request, setRequest] = useState(null); // what ItemActionSheets has open
 
@@ -43,11 +47,6 @@ export default function FavoritesScreen({ navigation = {} }) {
     { title: "Folders", data: foldersQuery.data?.items ?? [] },
     { title: "Files", data: files },
   ].filter(({ data }) => data.length > 0);
-
-  function handleRefresh() {
-    filesQuery.refetch();
-    foldersQuery.refetch();
-  }
 
   function handlePress(item) {
     if (isSelecting) {
@@ -89,7 +88,7 @@ export default function FavoritesScreen({ navigation = {} }) {
           renderSectionHeader={({ section }) => <SectionHeader title={section.title} />}
           ItemSeparatorComponent={() => <View className="h-2" />}
           refreshing={isRefreshing}
-          onRefresh={handleRefresh}
+          onRefresh={onRefresh}
           onEndReached={loadMore}
           onEndReachedThreshold={0.5}
           stickySectionHeadersEnabled={false}

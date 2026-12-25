@@ -7,6 +7,7 @@ import { useGetQuotaRequestsInfiniteQuery, useApproveQuotaMutation, useRejectQuo
 
 // Hooks
 import { usePagedList } from "@hooks/usePagedList";
+import { usePullToRefresh } from "@hooks/usePullToRefresh";
 
 // Constants
 import { QuotaStatus } from "@shared-constants";
@@ -86,7 +87,8 @@ function QuotaRequestRow({
 export default function AdminQuotaScreen() {
   const requestsQuery = useGetQuotaRequestsInfiniteQuery();
   const { isLoading, isError, refetch } = requestsQuery;
-  const { items, isRefreshing, loadMore } = usePagedList(requestsQuery);
+  const { items, loadMore } = usePagedList(requestsQuery);
+  const { isRefreshing, onRefresh } = usePullToRefresh(refetch);
   const [approveQuota, approval] = useApproveQuotaMutation();
   const [rejectQuota, rejection] = useRejectQuotaMutation();
 
@@ -108,7 +110,7 @@ export default function AdminQuotaScreen() {
             />
           )}
           refreshing={isRefreshing}
-          onRefresh={refetch}
+          onRefresh={onRefresh}
           onEndReached={loadMore}
           onEndReachedThreshold={0.5}
           contentContainerClassName="py-2"

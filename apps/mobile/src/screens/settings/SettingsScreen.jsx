@@ -18,6 +18,7 @@ import { NumberUtils } from "@shared-utils/utils";
 import { useBiometric } from "@hooks/useBiometric";
 import { useOfflineFiles } from "@hooks/useOfflineFiles";
 import { usePhotoBackup } from "@hooks/usePhotoBackup";
+import { usePullToRefresh } from "@hooks/usePullToRefresh";
 
 // Db
 import itemsRepository from "@db/repositories/itemsRepository";
@@ -99,10 +100,10 @@ export default function SettingsScreen({ navigation = {} }) {
   const colorMode = useSelector((s) => s.theme.colorMode);
 
   // Auth
-  const { data: me, isFetching: fetchingMe, refetch: refetchMe } = useGetMeQuery();
+  const { data: me, refetch: refetchMe } = useGetMeQuery();
   const [logout, { isLoading: loggingOut }] = useLogoutMutation();
   const [updateProfile] = useUpdateProfileMutation();
-  const { data: quota, isFetching: fetchingQuota, refetch: refetchQuota } = useGetQuotaUsageQuery();
+  const { data: quota, refetch: refetchQuota } = useGetQuotaUsageQuery();
 
   // Biometric
   const { isAvailable, isEnabled, authenticate, setEnabled } = useBiometric();
@@ -150,6 +151,10 @@ export default function SettingsScreen({ navigation = {} }) {
       setBiometricLoading(false);
     });
   }, [isAvailable, isEnabled, loadStorageStats]);
+
+  const { isRefreshing, onRefresh } = usePullToRefresh(() =>
+    Promise.all([refetchMe(), refetchQuota(), loadStorageStats()])
+  );
 
   async function handleNotificationToggle(name, value) {
     const preferences = Object.fromEntries(
@@ -207,7 +212,6 @@ export default function SettingsScreen({ navigation = {} }) {
 
   const biometricRowDisabled = biometricLoading || !biometricAvailable;
   const lastBackupLabel = lastBackupTimestamp ? new Date(lastBackupTimestamp).toLocaleString() : "Never";
-  const isRefreshing = fetchingMe || fetchingQuota;
 
   return (
     <ScreenLayout>
@@ -216,16 +220,7 @@ export default function SettingsScreen({ navigation = {} }) {
       <ScrollView
         className="flex-1 p-4"
         contentContainerClassName="gap-4 pb-8"
-        refreshControl={
-          <RefreshControl
-            refreshing={isRefreshing}
-            onRefresh={() => {
-              refetchMe();
-              refetchQuota();
-              loadStorageStats();
-            }}
-          />
-        }
+        refreshControl={<RefreshControl refreshing={isRefreshing} onRefresh={onRefresh} />}
       >
         {quota ? (
           <QuotaBar

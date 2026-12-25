@@ -15,6 +15,9 @@ import { NumberUtils } from "@shared-utils/utils";
 import { AppScreens } from "@constants/appScreens";
 import { FileCategories } from "@shared-constants";
 
+// Hooks
+import { usePullToRefresh } from "@hooks/usePullToRefresh";
+
 // Theme
 import { useTheme } from "@theme/useTheme";
 
@@ -175,30 +178,19 @@ function RecentFilesList({ items = [], isError = false, onNavigate = () => {}, o
 
 export default function HomeScreen({ navigation = {} }) {
   const { colors } = useTheme();
-  const {
-    data: quota,
-    isLoading: quotaLoading,
-    isFetching: quotaFetching,
-    refetch: refetchQuota,
-  } = useGetQuotaUsageQuery();
+  const { data: quota, isLoading: quotaLoading, refetch: refetchQuota } = useGetQuotaUsageQuery();
   const { data: breakdown } = useGetQuotaBreakdownQuery();
   const {
     data: recent,
     isLoading: recentLoading,
-    isFetching: recentFetching,
     isError: recentFailed,
     refetch: refetchRecent,
   } = useGetRecentFilesInfiniteQuery({ limit: 6 });
   const { data: notifications } = useGetNotificationsQuery();
+  const { isRefreshing, onRefresh } = usePullToRefresh(() => Promise.all([refetchQuota(), refetchRecent()]));
 
   const isLoading = quotaLoading || recentLoading;
-  const isRefreshing = quotaFetching || recentFetching;
   const unreadCount = (Array.isArray(notifications) ? notifications : []).filter((n) => n.is_read === false).length;
-
-  function handleRetry() {
-    refetchQuota();
-    refetchRecent();
-  }
 
   const headerLeft = <DrawerMenuButton navigation={navigation} />;
 
@@ -255,9 +247,9 @@ export default function HomeScreen({ navigation = {} }) {
         <ScrollView
           className="flex-1 p-4"
           contentContainerClassName="gap-4 pb-4"
-          refreshControl={<RefreshControl refreshing={isRefreshing} onRefresh={handleRetry} />}
+          refreshControl={<RefreshControl refreshing={isRefreshing} onRefresh={onRefresh} />}
         >
-          <StorageCard quota={quota} breakdown={Array.isArray(breakdown) ? breakdown : []} onRetry={handleRetry} />
+          <StorageCard quota={quota} breakdown={Array.isArray(breakdown) ? breakdown : []} onRetry={onRefresh} />
           <RecentFilesList
             items={recentFiles}
             isError={recentFailed}

@@ -9,6 +9,7 @@ import { useGetFolderContentsInfiniteQuery } from "@api/folderApi";
 // Hooks
 import { useItemSelection } from "@hooks/useItemSelection";
 import { usePagedList } from "@hooks/usePagedList";
+import { usePullToRefresh } from "@hooks/usePullToRefresh";
 
 // Constants
 import { AppScreens } from "@constants/appScreens";
@@ -99,6 +100,7 @@ function Breadcrumb({ path = [], onNavigateTo = () => {} }) {
 export default function FilesBrowserContent({ folderId = null, path = [], navigation = {} }) {
   const isOnline = useSelector((s) => s.offline.isOnline);
   const [offlineItems, setOfflineItems] = useState([]);
+  const [keptFiles, setKeptFiles] = useState([]); // offline only: files in any folder that the user keeps on the phone
   const [sortKey, setSortKey] = useState("date-desc");
   const contentsQuery = useGetFolderContentsInfiniteQuery({
     id: folderId ?? "root",
@@ -106,31 +108,33 @@ export default function FilesBrowserContent({ folderId = null, path = [], naviga
     ...SORT_MODES.find((mode) => mode.key === sortKey).query,
   });
   const { isLoading, isError, refetch } = contentsQuery;
-  const { items, isRefreshing, loadMore } = usePagedList(contentsQuery);
+  const { items, loadMore } = usePagedList(contentsQuery);
+  const { isRefreshing, onRefresh } = usePullToRefresh(refetch);
   const [view, setView] = useState("list");
   const [showCreateFolder, setShowCreateFolder] = useState(false);
   const { selected, isSelecting, isSelected, toggle, start, clear } = useItemSelection();
   const [request, setRequest] = useState(null); // what ItemActionSheets has open
 
   useEffect(() => {
-    if (!isOnline) {
-      itemsRepository.queryItems(folderId ?? "root").then(setOfflineItems);
-    }
+    if (isOnline) return;
+    itemsRepository.queryItems(folderId ?? "root").then(setOfflineItems);
+    if (!folderId) itemsRepository.queryMarkedFilesInFolders().then(setKeptFiles);
   }, [isOnline, folderId]);
 
   const displayItems = isOnline ? items : sortItems(offlineItems, sortKey);
   const folders = displayItems.filter((i) => i.type === "folder");
   const files = displayItems.filter((i) => i.type !== "folder");
+  const shownKeptFiles = isOnline ? [] : sortItems(keptFiles, sortKey);
 
   function openMenu(item) {
     setRequest({ mode: "menu", items: [item] });
   }
 
-  function handleFilePress(item) {
+  function handleFilePress(item, siblings) {
     if (isSelecting) {
       toggle(item);
     } else {
-      navigation.navigate(AppScreens.FILE_DETAIL, { file: item, siblings: files });
+      navigation.navigate(AppScreens.FILE_DETAIL, { file: item, siblings });
     }
   }
 
@@ -165,18 +169,17 @@ export default function FilesBrowserContent({ folderId = null, path = [], naviga
     );
   }
 
-  const folderData = view === "grid" ? chunkIntoRows(folders, 3) : folders;
-  const fileData = view === "grid" ? chunkIntoRows(files, 3) : files;
-  const emptyMessage =
-    isOnline && isError
-      ? "The files could not be loaded. Pull down to try again."
-      : folderId
-        ? "This folder is empty"
-        : "No files yet";
+  let emptyMessage = folderId ? "This folder is empty" : "No files yet";
+  if (!isOnline) emptyMessage = "Nothing from here is saved on this phone";
+  else if (isError) emptyMessage = "The files could not be loaded. Pull down to try again.";
+
   const sections = [
-    ...(folders.length > 0 ? [{ key: "folders", title: "Folders", data: folderData }] : []),
-    ...(files.length > 0 ? [{ key: "files", title: "Files", data: fileData }] : []),
-  ];
+    { key: "kept", title: "Saved on this phone", items: shownKeptFiles },
+    { key: "folders", title: "Folders", items: folders },
+    { key: "files", title: "Files", items: files },
+  ]
+    .filter((section) => section.items.length > 0)
+    .map((section) => ({ ...section, data: view === "grid" ? chunkIntoRows(section.items, 3) : section.items }));
 
   return (
     <View className="flex-1">
@@ -225,7 +228,7 @@ export default function FilesBrowserContent({ folderId = null, path = [], naviga
                       file={file}
                       selected={isSelected(file.id)}
                       selectionMode={isSelecting}
-                      onPress={() => handleFilePress(file)}
+                      onPress={() => handleFilePress(file, section.items)}
                       onLongPress={() => toggle(file)}
                       onOpenMenu={isSelecting ? null : () => openMenu(file)}
                     />
@@ -233,15 +236,15 @@ export default function FilesBrowserContent({ folderId = null, path = [], naviga
                 </View>
               );
             }
-            return renderSelectableRow(item, FileListItem, () => handleFilePress(item), {
+            return renderSelectableRow(item, FileListItem, () => handleFilePress(item, section.items), {
               onRequestDelete: (file) => setRequest({ mode: "delete", items: [file] }),
               swipeDisabled: isSelecting,
             });
           }}
           renderSectionHeader={({ section }) => <SectionHeader title={section.title} />}
           ItemSeparatorComponent={() => <View className="h-2" />}
-          refreshing={isOnline && isRefreshing}
-          onRefresh={isOnline ? refetch : undefined}
+          refreshing={isRefreshing}
+          onRefresh={isOnline ? onRefresh : undefined}
           onEndReached={isOnline ? loadMore : undefined}
           onEndReachedThreshold={0.5}
           stickySectionHeadersEnabled={false}

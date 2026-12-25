@@ -1,5 +1,5 @@
 import { File, Paths } from "expo-file-system/next";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNotNull, isNull } from "drizzle-orm";
 
 // Db
 import { db } from "@db/client";
@@ -24,6 +24,11 @@ function _toRow(item) {
   };
 }
 
+// With the same addresses as an item from the API
+function _fromRow(row) {
+  return row.type === "folder" ? row : FileTransformer.normalizeItem({ ...row, folderId: row.parentId });
+}
+
 /** @param {object[]} newItems files and folders as the API returns them */
 async function upsertItems(newItems) {
   for (const item of newItems) {
@@ -34,14 +39,21 @@ async function upsertItems(newItems) {
 
 /**
  * @param {string} folderId  "root" for the top level, which is stored as null
- * @returns {Promise<object[]>} the saved items, with the same addresses as items from the API
+ * @returns {Promise<object[]>} the saved items
  */
 async function queryItems(folderId) {
   const isInFolder = folderId === "root" ? isNull(items.parentId) : eq(items.parentId, folderId);
   const rows = await db.select().from(items).where(isInFolder);
-  return rows.map((row) =>
-    row.type === "folder" ? row : FileTransformer.normalizeItem({ ...row, folderId: row.parentId })
-  );
+  return rows.map(_fromRow);
+}
+
+/** The files kept on the phone that lie in a folder. The phone may not know that folder. */
+async function queryMarkedFilesInFolders() {
+  const rows = await db
+    .select()
+    .from(items)
+    .where(and(eq(items.isOffline, 1), isNotNull(items.parentId)));
+  return rows.map(_fromRow);
 }
 
 function getMarkedFiles() {
@@ -80,6 +92,7 @@ function getDbSizeBytes() {
 const itemsRepository = {
   upsertItems,
   queryItems,
+  queryMarkedFilesInFolders,
   getMarkedFiles,
   getMarkedFile,
   markOffline,

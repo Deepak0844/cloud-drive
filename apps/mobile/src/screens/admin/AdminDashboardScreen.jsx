@@ -11,6 +11,7 @@ import { useGetNotificationsQuery } from "@api/notificationApi";
 
 // Hooks
 import { useHardwareLiveStats } from "@hooks/useHardwareLiveStats";
+import { usePullToRefresh } from "@hooks/usePullToRefresh";
 
 // Utils
 import { NumberUtils } from "@shared-utils/utils";
@@ -73,7 +74,8 @@ function KpiCard({ Icon, value, label, sub, variant, iconColor }) {
 
 export default function AdminDashboardScreen({ navigation = {} }) {
   const { colors } = useTheme();
-  const { data, isLoading, isFetching, refetch } = useGetSystemStatsQuery();
+  const { data, isLoading, refetch } = useGetSystemStatsQuery();
+  const { isRefreshing, onRefresh } = usePullToRefresh(refetch);
   const [runStorageReanalysis, { isLoading: isChecking, isSuccess: isChecked }] = useRunStorageReanalysisMutation();
   const { data: notifications } = useGetNotificationsQuery();
 
@@ -134,7 +136,7 @@ export default function AdminDashboardScreen({ navigation = {} }) {
         <ScrollView
           className="flex-1 px-4"
           contentContainerClassName="gap-3 pb-6 pt-3"
-          refreshControl={<RefreshControl refreshing={isFetching && !isLoading} onRefresh={refetch} />}
+          refreshControl={<RefreshControl refreshing={isRefreshing} onRefresh={onRefresh} />}
         >
           {data ? (
             <>

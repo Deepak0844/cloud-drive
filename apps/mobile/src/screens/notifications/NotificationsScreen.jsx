@@ -16,6 +16,9 @@ import {
 // Lib
 import haptics from "@lib/haptics";
 
+// Hooks
+import { usePullToRefresh } from "@hooks/usePullToRefresh";
+
 // Theme
 import { useTheme } from "@theme/useTheme";
 
@@ -109,7 +112,8 @@ function NotificationRow({ item = {}, onPress = () => {}, onDelete = () => {} })
 
 export default function NotificationsScreen({ navigation = {} }) {
   const { colors } = useTheme();
-  const { data, isLoading, isFetching, isError, refetch } = useGetNotificationsQuery();
+  const { data, isLoading, isError, refetch } = useGetNotificationsQuery();
+  const { isRefreshing, onRefresh } = usePullToRefresh(refetch);
   const [markRead] = useMarkReadMutation();
   const [markAllRead, { isLoading: isMarkingAll }] = useMarkAllReadMutation();
   const [deleteNotification] = useDeleteNotificationMutation();
@@ -160,8 +164,8 @@ export default function NotificationsScreen({ navigation = {} }) {
           data={items}
           keyExtractor={(item) => String(item._id ?? item.id)}
           renderItem={({ item }) => <NotificationRow item={item} onPress={handleRowPress} onDelete={handleDelete} />}
-          refreshing={isFetching && !isLoading}
-          onRefresh={refetch}
+          refreshing={isRefreshing}
+          onRefresh={onRefresh}
           contentContainerClassName="py-2"
           ListHeaderComponent={listActions}
           ListEmptyComponent={

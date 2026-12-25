@@ -50,7 +50,7 @@ export default function QuotaRequestsChart({ quotaRequests = {} }) {
         Quota Requests
       </Text>
       <View className="flex-row items-center gap-4">
-        <View className="w-20 h-20">
+        <View className="w-[80px] h-[80px]">
           <Svg width={SIZE} height={SIZE}>
             <Circle cx={SIZE / 2} cy={SIZE / 2} r={R} stroke={colors.neutral.subtle} strokeWidth={10} fill="none" />
             {segments.map(({ label, value, before, color }) =>

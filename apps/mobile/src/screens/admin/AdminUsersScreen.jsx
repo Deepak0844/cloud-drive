@@ -7,6 +7,7 @@ import { useGetUsersInfiniteQuery, useUpdateUserStatusMutation, useUpdateUserQuo
 
 // Hooks
 import { usePagedList } from "@hooks/usePagedList";
+import { usePullToRefresh } from "@hooks/usePullToRefresh";
 
 // Constants
 import { ByteMultipliers } from "@shared-constants";
@@ -76,7 +77,8 @@ function UserRow({ user = {}, onToggleStatus = () => {}, onEditQuota = () => {} 
 export default function AdminUsersScreen() {
   const usersQuery = useGetUsersInfiniteQuery();
   const { isLoading, isError, refetch } = usersQuery;
-  const { items, isRefreshing, loadMore } = usePagedList(usersQuery);
+  const { items, loadMore } = usePagedList(usersQuery);
+  const { isRefreshing, onRefresh } = usePullToRefresh(refetch);
   const [updateStatus] = useUpdateUserStatusMutation();
   const [updateQuota, { isLoading: isUpdatingQuota }] = useUpdateUserQuotaMutation();
 
@@ -129,7 +131,7 @@ export default function AdminUsersScreen() {
             />
           )}
           refreshing={isRefreshing}
-          onRefresh={refetch}
+          onRefresh={onRefresh}
           onEndReached={loadMore}
           onEndReachedThreshold={0.5}
           contentContainerClassName="py-2"

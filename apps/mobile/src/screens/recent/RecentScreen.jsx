@@ -6,6 +6,7 @@ import { useGetRecentFilesInfiniteQuery } from "@api/fileApi";
 
 // Hooks
 import { usePagedList } from "@hooks/usePagedList";
+import { usePullToRefresh } from "@hooks/usePullToRefresh";
 
 // Constants
 import { AppScreens } from "@constants/appScreens";
@@ -45,7 +46,8 @@ export default function RecentScreen({ navigation = {} }) {
   const recentQuery = useGetRecentFilesInfiniteQuery({ search: searchTerm || undefined });
   const { currentData, isFetching, isError, refetch } = recentQuery;
   // currentData: `data` still holds the results of the previous search until the new ones arrive
-  const { items, isRefreshing, loadMore } = usePagedList({ ...recentQuery, data: currentData });
+  const { items, loadMore } = usePagedList({ ...recentQuery, data: currentData });
+  const { isRefreshing, onRefresh } = usePullToRefresh(refetch);
   const sections = groupByLastOpened(items);
 
   let emptyMessage = searchTerm ? `No results for "${searchTerm}"` : "No recent files";
@@ -81,7 +83,7 @@ export default function RecentScreen({ navigation = {} }) {
           renderSectionHeader={({ section }) => <SectionHeader title={section.title} />}
           ItemSeparatorComponent={() => <View className="h-2" />}
           refreshing={isRefreshing}
-          onRefresh={refetch}
+          onRefresh={onRefresh}
           onEndReached={loadMore}
           onEndReachedThreshold={0.5}
           contentContainerClassName="pb-4"

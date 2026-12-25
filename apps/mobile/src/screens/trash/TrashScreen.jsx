@@ -16,6 +16,7 @@ import { NumberUtils } from "@shared-utils/utils";
 // Hooks
 import { useItemSelection } from "@hooks/useItemSelection";
 import { usePagedList } from "@hooks/usePagedList";
+import { usePullToRefresh } from "@hooks/usePullToRefresh";
 
 // Theme
 import { useTheme } from "@theme/useTheme";
@@ -116,7 +117,8 @@ export default function TrashScreen({ navigation = {} }) {
   const pagedQuery = { ...trashQuery, data: currentData };
   // Every page repeats the full folder list; usePagedList keeps each folder once
   const { items: folders } = usePagedList(pagedQuery, "folders");
-  const { items: files, isRefreshing, loadMore } = usePagedList(pagedQuery, "files");
+  const { items: files, loadMore } = usePagedList(pagedQuery, "files");
+  const { isRefreshing, onRefresh } = usePullToRefresh(refetch);
   const [restoreItems, { isLoading: isRestoring }] = useRestoreItemsMutation();
   const [permanentlyDelete, { isLoading: isDeleting }] = usePermanentlyDeleteItemsMutation();
   const [emptyTrash, { isLoading: isEmptying }] = useEmptyTrashMutation();
@@ -226,7 +228,7 @@ export default function TrashScreen({ navigation = {} }) {
           )}
           renderSectionHeader={({ section }) => <SectionHeader title={section.title} />}
           refreshing={isRefreshing}
-          onRefresh={refetch}
+          onRefresh={onRefresh}
           onEndReached={loadMore}
           onEndReachedThreshold={0.5}
           contentContainerClassName="pb-24"
