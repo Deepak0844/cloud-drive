@@ -95,6 +95,11 @@ final class DownloadTransfer: ActiveTransfer {
 
   func taskDidWrite(_ task: URLSessionTask, bytesDone: Int64, bytesTotal: Int64) {
     guard owns(task) else { return }
+    // The renewed sign-in was accepted, so a later 401 means that it has expired as well. The body of a refused
+    // request is reported here too and must not count: the renewal would repeat without end.
+    if let status = (task.response as? HTTPURLResponse)?.statusCode, 200...299 ~= status {
+      hasRenewed = false
+    }
     self.bytesDone = bytesDone
     self.bytesTotal = bytesTotal > 0 ? bytesTotal : nil
     host.transferDidProgress(self)

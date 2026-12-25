@@ -57,5 +57,5 @@ export const items = sqliteTable("items", {
   size: integer("size"),
   mimeType: text("mime_type"),
   updatedAt: text("updated_at"),
-  isOffline: integer("is_offline").default(0),
+  isOffline: integer("is_offline").default(0), // 0 | 1 (kept on the phone) | 2 (wanted, not downloaded yet)
 });

@@ -26,8 +26,13 @@ export function useOfflineFiles() {
   const markOffline = useCallback(
     async (file) => {
       try {
-        const uri = getLocalUri(file.id) ?? (await backgroundTransfer.download(file.id, file.downloadUrl, file.name));
-        if (uri) await itemsRepository.markOffline(file); // null: the user paused or stopped the download
+        if (getLocalUri(file)) {
+          await itemsRepository.markOffline(file);
+          return;
+        }
+        // Marked by offlineFiles when the download finishes, which may be after a pause or a restart of the app
+        await itemsRepository.wantOffline(file);
+        await backgroundTransfer.download(file.id, file.downloadUrl, file.name);
       } catch {
         dispatch(ErrorActions.setError({ errorInfo: { message: `Failed to save "${file.name}" for offline use` } }));
       }

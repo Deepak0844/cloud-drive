@@ -78,7 +78,7 @@ export default function SearchScreen({ navigation = {} }) {
   // currentData: `data` still holds the results of the previous search until the new ones arrive
   const { items: files, loadMore } = usePagedList({ ...filesQuery, data: filesQuery.currentData });
   // The server returns every matching folder at once; only the files are paged
-  const foldersQuery = useGetFoldersQuery({ search: searchTerm, tag: filters.tag }, { skip });
+  const foldersQuery = useGetFoldersQuery({ search: searchTerm, tag: filters.tag, recursive: true }, { skip });
   const { isRefreshing, onRefresh } = usePullToRefresh(() =>
     Promise.all([filesQuery.refetch(), foldersQuery.refetch()])
   );

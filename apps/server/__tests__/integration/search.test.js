@@ -100,6 +100,32 @@ describe("Search & Indexing API", () => {
 
       expect(response.body.data.length).toBe(3);
     });
+
+    describe("inside other folders", () => {
+      const getNames = async (query) => {
+        const { body } = await request(app).get("/api/v1/folders").query(query).set(authHeader).expect(200);
+        return body.data.map(({ name }) => name);
+      };
+
+      beforeEach(async () => {
+        const parent = await Folder.create({ name: "Work", user: user._id });
+        await Folder.create({ name: "Invoices", user: user._id, parent: parent._id, tags: ["tax"] });
+        const other = await createTestUser({ email: "other@example.com" });
+        await Folder.create({ name: "Private", user: other._id, tags: ["tax"] });
+      });
+
+      it("should find a tagged folder at any level of the same user", async () => {
+        expect(await getNames({ tag: "tax", recursive: "true" })).toEqual(["Invoices"]);
+      });
+
+      it("should list folders of every level without a name", async () => {
+        expect(await getNames({ recursive: "true" })).toEqual(expect.arrayContaining(["Work", "Invoices"]));
+      });
+
+      it("should still list only the top level without recursive", async () => {
+        expect(await getNames({ tag: "tax" })).toEqual([]);
+      });
+    });
   });
 
   describe("Advanced Filtering", () => {

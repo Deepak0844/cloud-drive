@@ -4,6 +4,7 @@ import transfersRepository from "@db/repositories/transfersRepository";
 // Lib
 import uploadQueue from "@lib/uploadQueue";
 import nativeTransfer from "@lib/nativeTransfer";
+import offlineFiles from "@lib/offlineFiles";
 
 async function drainUploadQueue() {
   await uploadQueue.drainQueue();
@@ -27,6 +28,7 @@ async function reconcileActiveTransfers() {
 }
 
 async function resumeTransfers() {
+  await offlineFiles.keepFinished();
   uploadQueue.retryPhotos();
   await uploadQueue.finishMissedUploads();
   await reconcileActiveTransfers();

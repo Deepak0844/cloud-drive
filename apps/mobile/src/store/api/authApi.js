@@ -8,25 +8,28 @@ import { ApiTagTypes } from "@constants/generalConstants";
 
 // Redux
 import { setAuthenticated, setRole, resetAuth } from "@redux-slices/authSlice";
+import { resetPhotoBackup } from "@redux-slices/photoBackupSlice";
 
 // Utils
 import TokenStorage from "@utils/tokenStorage";
 import { TimeUtils } from "@shared-utils/utils";
 
-// Db
-import itemsRepository from "@db/repositories/itemsRepository";
-
 // Lib
-import { claimQueue, releaseQueue } from "@lib/transferOwner";
+import { claimPhoneData, releasePhoneData } from "@lib/transferOwner";
 
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
 
+/** Photo backup belongs to the user who switched it on, so it is off for a new one. */
+async function _claimPhone(userId, isSigningIn, dispatch) {
+  if (await claimPhoneData(userId, { isSigningIn })) dispatch(resetPhotoBackup());
+}
+
 async function handleAuthSuccess({ data }, dispatch, delayMs = 0) {
   const { accessToken, refreshToken, user } = data.data;
   if (!accessToken || !refreshToken || !user) return;
-  await claimQueue(user.id);
+  await _claimPhone(user.id, true, dispatch);
   await TokenStorage.setAccessToken(accessToken);
   await TokenStorage.setRefreshToken(refreshToken);
   await TokenStorage.setRole(user.role);
@@ -94,9 +97,8 @@ const logoutMutation = () => ({
   async onQueryStarted(_arg, { dispatch, queryFulfilled }) {
     try {
       await queryFulfilled;
-      await releaseQueue().catch(() => {}); // the next sign-in empties what is left
+      await releasePhoneData().catch(() => {}); // the next user's sign-in empties what is left
       await TokenStorage.clearTokens();
-      await itemsRepository.clearAll().catch(() => {});
       dispatch(api.util.resetApiState());
       dispatch(resetAuth());
     } catch {
@@ -109,11 +111,11 @@ const getMeQuery = () => ({
   query: () => ({ url: AuthUrls.me, method: HttpMethods.get }),
   transformResponse: (response) => response.data,
   providesTags: [ApiTagTypes.USERS],
-  // Users who were signed in before the queue had an owner
-  async onQueryStarted(_arg, { queryFulfilled }) {
+  // Users who were signed in before the app stored an owner
+  async onQueryStarted(_arg, { dispatch, queryFulfilled }) {
     try {
       const { data } = await queryFulfilled;
-      await claimQueue(data._id ?? data.id);
+      await _claimPhone(data._id ?? data.id, false, dispatch);
     } catch {
       // asked again with the next launch
     }
