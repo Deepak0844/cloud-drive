@@ -14,7 +14,7 @@ import { useAppStateActive } from "@hooks/useAppStateActive";
 // Lib
 import nativeTransfer from "@lib/nativeTransfer";
 import { isPhotoTransfer } from "@lib/photoTransfers";
-import { addSample, getSecondsLeft, getSpeed } from "@lib/transferSpeed";
+import { addSample, getSecondsLeft, getSpeed, WINDOW_MS } from "@lib/transferSpeed";
 
 // Utils
 import { NumberUtils } from "@shared-utils/utils";
@@ -173,6 +173,12 @@ export default function UploadProgressSheet() {
       unsubscribeTransfer();
     };
   }, [refreshNow]);
+
+  // Without a connection no event arrives, and the last speed would stay on the card
+  useEffect(() => {
+    const timer = setTimeout(() => setProgress(NO_SAMPLES), WINDOW_MS);
+    return () => clearTimeout(timer);
+  }, [progress]);
 
   // Native events fired while the app was backgrounded are missed (JS is suspended), so re-query
   // on foreground — otherwise the sheet shows the pre-background % until the next event lands.

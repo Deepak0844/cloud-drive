@@ -12,7 +12,7 @@ export function usePhotoBackup() {
 
   async function toggle(val) {
     if (val) {
-      const { status } = await MediaLibrary.requestPermissionsAsync();
+      const { status } = await MediaLibrary.requestPermissionsAsync(false, ["photo", "video"]);
       if (status !== "granted") {
         Alert.alert("Permission required", "Go to Settings → Privacy → Photos and grant full access.");
         return;
