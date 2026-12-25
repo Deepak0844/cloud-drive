@@ -15,7 +15,7 @@ import FolderUtils from "#utils/folderUtils.js";
 // ─── Service Functions ────────────────────────────────────────────────────────
 
 async function getFolders(userId, queryParams) {
-  const { search, parentId, isFavorite } = queryParams;
+  const { search, parentId, isFavorite, recursive } = queryParams;
 
   let query = { user: userId, is_deleted: false };
 
@@ -30,7 +30,7 @@ async function getFolders(userId, queryParams) {
 
   if (parentId !== undefined) {
     query.parent = parentId;
-  } else if (!isFav && (!search || search === "null" || search === "undefined")) {
+  } else if (!isFav && !recursive && (!search || search === "null" || search === "undefined")) {
     query.parent = null;
   }
 

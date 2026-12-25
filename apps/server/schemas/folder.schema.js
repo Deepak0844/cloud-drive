@@ -49,6 +49,10 @@ export const getFoldersSchema = z.object({
       .string()
       .optional()
       .transform((val) => val === "true"),
+    recursive: z
+      .string()
+      .optional()
+      .transform((val) => val === "true"),
   }),
 });
 export const favoriteFolderSchema = folderIdParamSchema;
