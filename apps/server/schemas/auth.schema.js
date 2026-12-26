@@ -28,10 +28,20 @@ export const forgotPasswordSchema = z.object({
 });
 
 export const resetPasswordSchema = z.object({
-  body: z.object({
-    token: z.string().min(1, "Token is required"),
-    password: PASSWORD_RULES,
-  }),
+  body: z
+    .object({
+      token: z.string().min(1, "Token is required").optional(), // from the link, web app
+      email: z.string().email("Invalid email address").optional(), // with the code, phone app
+      code: z
+        .string()
+        .regex(/^\d{8}$/, "Enter the 8 digits from the email")
+        .optional(),
+      password: PASSWORD_RULES,
+    })
+    .refine((body) => body.token || (body.email && body.code), {
+      message: "A reset link, or an email address and a code, is required",
+      path: ["token"],
+    }),
 });
 
 export const updateProfileSchema = z.object({

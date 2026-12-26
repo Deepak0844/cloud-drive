@@ -4,6 +4,9 @@ block content
   h2.heading-text #{alertTitle}
   p Hello #{userName || 'User'},
   p #{alertMessage}
+  if resetCode
+    p In the phone app, enter this code instead:
+    p(style="font-size: 32px; font-weight: 800; letter-spacing: 0.2em; margin: 8px 0;") #{resetCode}
   
   if session
     div.session-box

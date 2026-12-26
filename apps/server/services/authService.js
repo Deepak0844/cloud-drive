@@ -127,7 +127,15 @@ async function updateProfile(user, fields, currentPassword) {
   }
 
   const changes = isNewEmail
-    ? { $set: fields, $unset: { resetPasswordToken: "", resetPasswordExpire: "" } }
+    ? {
+        $set: fields,
+        $unset: {
+          resetPasswordToken: "",
+          resetPasswordExpire: "",
+          resetPasswordCode: "",
+          resetPasswordCodeAttempts: "",
+        },
+      }
     : { $set: fields };
   const updated = await User.findByIdAndUpdate(user._id, changes, { new: true, runValidators: true });
   if (isNewEmail) {
@@ -170,6 +178,7 @@ async function forgotPassword(email) {
   }
 
   const resetToken = user.getResetPasswordToken();
+  const resetCode = user.getResetPasswordCode();
   await user.save({ validateBeforeSave: false });
 
   const resetUrl = `${config.APP_BASE_URL}/reset-password?token=${resetToken}`;
@@ -179,7 +188,7 @@ async function forgotPassword(email) {
       email: user.email,
       subject: "Reset your Cloud Drive password",
       templateName: "security-alert",
-      plainTextMessage: `You requested a password reset. Visit the following link to reset your password: ${resetUrl}. This link expires in 10 minutes. If you did not request this, please ignore this email.`,
+      plainTextMessage: `You requested a password reset. Visit the following link to reset your password: ${resetUrl}. In the phone app, enter this code instead: ${resetCode}. Both expire in 10 minutes. If you did not request this, please ignore this email.`,
       data: {
         userName: user.name,
         alertTitle: "Password Reset Request",
@@ -187,28 +196,36 @@ async function forgotPassword(email) {
           "We received a request to reset the password for your Cloud Drive account. Click the button below to choose a new password. This link will expire in 10 minutes.",
         alertType: "security",
         actionUrl: resetUrl,
+        resetCode,
         actionLabel: "Reset Password",
         session: null,
       },
     });
   } catch (ex) {
     logger.error("[ForgotPassword] Email send failed:", ex);
-    user.resetPasswordToken = undefined;
-    user.resetPasswordExpire = undefined;
+    user.clearPasswordReset();
     await user.save({ validateBeforeSave: false });
     throw new AppError(ErrorMessages.EMAIL_NOT_SENT, HttpStatus.INTERNAL_SERVER_ERROR);
   }
 }
 
-async function resetPassword(token, password) {
-  const user = await User.findByResetToken(token);
+/** Sets a new password. The user proves the request with the token of the link, or with address and code. */
+async function resetPassword({ token, email, code }, password) {
+  const user = token ? await User.findByResetToken(token) : await User.findByResetCode(email, code);
   if (!user) {
-    throw new AppError(ErrorMessages.INVALID_TOKEN, HttpStatus.BAD_REQUEST);
+    throw token
+      ? new AppError(ErrorMessages.INVALID_TOKEN, HttpStatus.BAD_REQUEST)
+      : new AppError(ErrorMessages.INVALID_RESET_CODE, HttpStatus.BAD_REQUEST, [
+          { field: "code", message: ErrorMessages.INVALID_RESET_CODE },
+        ]);
+  }
+
+  if (!user.is_active) {
+    throw new AppError(ErrorMessages.ACCOUNT_DEACTIVATED, HttpStatus.FORBIDDEN);
   }
 
   user.password = password;
-  user.resetPasswordToken = undefined;
-  user.resetPasswordExpire = undefined;
+  user.clearPasswordReset();
   await user.save();
   await RefreshSessionService.revokeAllForUser(user._id);
 
