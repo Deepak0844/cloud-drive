@@ -285,6 +285,156 @@ describe("Auth API", () => {
     });
   });
 
+  describe("PUT /api/v1/auth/reset-password with a code", () => {
+    const NEW_PASSWORD = "NewPass@456!";
+    const requestReset = async (user) => {
+      const sendEmail = jest.spyOn(EmailService, "sendTemplateEmail").mockResolvedValue();
+      await request(app).post("/api/v1/auth/forgot-password").send({ email: user.email }).expect(200);
+      const { resetCode, actionUrl } = sendEmail.mock.calls.at(-1)[0].data;
+      return { code: resetCode, token: new URL(actionUrl).searchParams.get("token") };
+    };
+    const reset = (body) =>
+      request(app)
+        .put("/api/v1/auth/reset-password")
+        .set("X-Platform", "mobile")
+        .send({ password: NEW_PASSWORD, ...body });
+    const wrongCode = (code) => (code === "00000000" ? "00000001" : "00000000");
+
+    it("test_resetPassword_validCode_changesPasswordAndSignsIn", async () => {
+      const user = await createTestUser();
+      const { code } = await requestReset(user);
+
+      const { body } = await reset({ email: user.email.toUpperCase(), code }).expect(200);
+
+      expect(code).toMatch(/^\d{8}$/);
+      expect(body.data.accessToken).toBeDefined();
+      expect(body.data.refreshToken).toBeDefined();
+      await request(app).post("/api/v1/auth/login").send({ email: user.email, password: NEW_PASSWORD }).expect(200);
+    });
+
+    it("test_resetPassword_usedCode_endsCodeAndLink", async () => {
+      const user = await createTestUser();
+      const { code, token } = await requestReset(user);
+
+      await reset({ email: user.email, code }).expect(200);
+
+      await reset({ email: user.email, code }).expect(400);
+      await reset({ token }).expect(400);
+    });
+
+    it("test_resetPassword_usedLink_endsCode", async () => {
+      const user = await createTestUser();
+      const { code, token } = await requestReset(user);
+
+      await reset({ token }).expect(200);
+
+      await reset({ email: user.email, code }).expect(400);
+    });
+
+    it("test_resetPassword_newCode_endsOldCode", async () => {
+      const user = await createTestUser();
+      const first = await requestReset(user);
+      const second = await requestReset(user);
+
+      if (first.code !== second.code) {
+        await reset({ email: user.email, code: first.code }).expect(400);
+      }
+      await reset({ email: user.email, code: second.code }).expect(200);
+    });
+
+    it("test_resetPassword_fiveWrongCodesAtOnce_refusesRightCodeButNotLink", async () => {
+      const user = await createTestUser();
+      const { code, token } = await requestReset(user);
+
+      const wrong = await Promise.all(
+        Array.from({ length: 5 }, () => reset({ email: user.email, code: wrongCode(code) }))
+      );
+
+      expect(wrong.map((res) => res.status)).toEqual([400, 400, 400, 400, 400]);
+      await reset({ email: user.email, code }).expect(400);
+      await reset({ token }).expect(200);
+    });
+
+    it("test_resetPassword_expiredCode_isRefused", async () => {
+      const user = await createTestUser();
+      const { code } = await requestReset(user);
+      await User.updateOne({ _id: user._id }, { resetPasswordExpire: Date.now() - 1000 });
+
+      await reset({ email: user.email, code }).expect(400);
+    });
+
+    it("test_resetPassword_codeOfOtherUser_isRefused", async () => {
+      const user = await createTestUser();
+      const other = await createTestUser({ email: "other@example.com" });
+      const { code } = await requestReset(user);
+      await User.updateOne(
+        { _id: other._id },
+        {
+          resetPasswordCode: (await User.findById(user._id).select("+resetPasswordCode")).resetPasswordCode,
+          resetPasswordCodeAttempts: 0,
+          resetPasswordExpire: Date.now() + 60_000,
+        }
+      );
+
+      await reset({ email: other.email, code }).expect(400);
+    });
+
+    it("test_resetPassword_wrongCode_sameAnswerForUnknownAddress", async () => {
+      const user = await createTestUser();
+      const { code } = await requestReset(user);
+
+      const known = await reset({ email: user.email, code: wrongCode(code) }).expect(400);
+      const unknown = await reset({ email: "nobody@example.com", code }).expect(400);
+
+      expect(known.body).toEqual(unknown.body);
+      expect(known.body.errors[0].field).toBe("code");
+    });
+
+    it("test_resetPassword_deactivatedAccount_isRefused", async () => {
+      const user = await createTestUser({ is_active: false });
+      const { code } = await requestReset(user);
+
+      await reset({ email: user.email, code }).expect(403);
+    });
+
+    it("test_resetPassword_newEmailAddress_cancelsCode", async () => {
+      const user = await createTestUser();
+      const { code } = await requestReset(user);
+      await request(app)
+        .put("/api/v1/auth/me")
+        .set(getAuthHeader(user))
+        .send({ email: "new@example.com", currentPassword: "TestPass@123!" })
+        .expect(200);
+
+      await reset({ email: "new@example.com", code }).expect(400);
+    });
+
+    it("test_resetPassword_otherDevices_areSignedOut", async () => {
+      const user = await createTestUser();
+      const login = await request(app)
+        .post("/api/v1/auth/login")
+        .set("X-Platform", "mobile")
+        .send({ email: user.email, password: "TestPass@123!" })
+        .expect(200);
+      const { code } = await requestReset(user);
+
+      await reset({ email: user.email, code }).expect(200);
+
+      await request(app)
+        .post("/api/v1/auth/refresh")
+        .set("X-Platform", "mobile")
+        .set("X-Refresh-Token", login.body.data.refreshToken)
+        .expect(401);
+    });
+
+    it.each([{}, { email: "test@example.com" }, { email: "test@example.com", code: "1234" }])(
+      "test_resetPassword_incompleteRequest_%j_isRefused",
+      async (body) => {
+        await reset(body).expect(400);
+      }
+    );
+  });
+
   describe("Mobile platform — X-Platform: mobile token delivery", () => {
     const password = "TestPass@123!";
 

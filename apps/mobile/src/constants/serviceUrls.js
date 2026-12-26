@@ -14,6 +14,7 @@ export const AuthUrls = {
   me: `${AuthBase}/me`,
   refresh: `${AuthBase}/refresh`,
   forgotPassword: `${AuthBase}/forgot-password`,
+  resetPassword: `${AuthBase}/reset-password`,
   changePassword: `${AuthBase}/password`,
 };
 

@@ -52,6 +52,7 @@ export const ErrorMessages = {
   INVALID_STATUS: "Invalid status",
   TOKEN_REQUIRED: "Token is required",
   INVALID_TOKEN: "Invalid or expired token",
+  INVALID_RESET_CODE: "The code is wrong or has expired. Check it, or send a new one.",
   EMAIL_NOT_SENT: "Email could not be sent",
   RESOURCE_NOT_FOUND: "Resource not found",
   NOT_FOUND: "Resource not found",

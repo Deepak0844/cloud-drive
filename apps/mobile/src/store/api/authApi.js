@@ -160,6 +160,24 @@ const forgotPasswordMutation = () => ({
   }),
 });
 
+const resetPasswordMutation = () => ({
+  query: (body) => ({
+    url: AuthUrls.resetPassword,
+    method: HttpMethods.put,
+    body,
+    skipAuthRetry: true,
+    suppressGlobalError: true,
+  }),
+  async onQueryStarted(_arg, { dispatch, queryFulfilled }) {
+    try {
+      const result = await queryFulfilled;
+      await handleAuthSuccess(result, dispatch);
+    } catch {
+      // password not changed — the screen shows the reason
+    }
+  },
+});
+
 // ---------------------------------------------------------------------------
 // Inject Endpoints
 // ---------------------------------------------------------------------------
@@ -174,6 +192,7 @@ export const authApi = api.injectEndpoints({
     updatePassword: builder.mutation(updatePasswordMutation()),
     refreshToken: builder.mutation(refreshTokenMutation()),
     forgotPassword: builder.mutation(forgotPasswordMutation()),
+    resetPassword: builder.mutation(resetPasswordMutation()),
   }),
   overrideExisting: false,
 });
@@ -188,4 +207,5 @@ export const {
   useUpdatePasswordMutation,
   useRefreshTokenMutation,
   useForgotPasswordMutation,
+  useResetPasswordMutation,
 } = authApi;

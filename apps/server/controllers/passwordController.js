@@ -41,7 +41,7 @@ export const forgotPassword = asyncHandler(async (req, res) => {
  * @access  Public
  */
 export const resetPassword = asyncHandler(async (req, res) => {
-  const { token, password } = req.body;
-  const user = await AuthService.resetPassword(token, password);
+  const { token, email, code, password } = req.body;
+  const user = await AuthService.resetPassword({ token, email, code }, password);
   return sendTokenResponse(user, HttpStatus.OK, req, res, SuccessMessages.PASSWORD_RESET);
 });

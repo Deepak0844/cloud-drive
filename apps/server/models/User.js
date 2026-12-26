@@ -10,6 +10,14 @@ import Env from "#config/env.js";
 import { Roles } from "@shared-constants/constants";
 import { BCRYPT_COST } from "#constants/generalConstants.js";
 
+const RESET_CODE_LENGTH = 8;
+const MAX_RESET_CODE_ATTEMPTS = 5;
+
+// The code is short, so it is hashed with a server secret: a plain hash could be reversed by trying all codes
+function hashResetCode(userId, code) {
+  return crypto.createHmac("sha256", Env.JWT_SECRET).update(`${userId}:${code}`).digest("hex");
+}
+
 const userSchema = new mongoose.Schema(
   {
     name: {
@@ -66,6 +74,8 @@ const userSchema = new mongoose.Schema(
     },
     resetPasswordToken: { type: String, select: false },
     resetPasswordExpire: { type: Date, select: false },
+    resetPasswordCode: { type: String, select: false },
+    resetPasswordCodeAttempts: { type: Number, select: false },
     // Issued before RefreshSession existed; only read, once, to move the device to a session
     refreshToken: {
       type: String,
@@ -125,6 +135,43 @@ userSchema.statics.findByResetToken = function (resetToken) {
     resetPasswordToken: hashedToken,
     resetPasswordExpire: { $gt: Date.now() },
   });
+};
+
+// Generate the code for the phone app. Expires together with the token, so call it after getResetPasswordToken
+userSchema.methods.getResetPasswordCode = function () {
+  const code = String(crypto.randomInt(10 ** RESET_CODE_LENGTH)).padStart(RESET_CODE_LENGTH, "0");
+  this.resetPasswordCode = hashResetCode(this._id, code);
+  this.resetPasswordCodeAttempts = 0;
+  return code;
+};
+
+// Make the reset link and the code invalid
+userSchema.methods.clearPasswordReset = function () {
+  this.resetPasswordToken = undefined;
+  this.resetPasswordExpire = undefined;
+  this.resetPasswordCode = undefined;
+  this.resetPasswordCodeAttempts = undefined;
+};
+
+// Find user by email address and plain reset code
+userSchema.statics.findByResetCode = async function (email, code) {
+  // Counted before the comparison and in one step, so requests sent at the same time get no extra attempts
+  const user = await this.findOneAndUpdate(
+    {
+      email,
+      resetPasswordExpire: { $gt: Date.now() },
+      resetPasswordCodeAttempts: { $lt: MAX_RESET_CODE_ATTEMPTS },
+    },
+    { $inc: { resetPasswordCodeAttempts: 1 } },
+    { new: true }
+  ).select("+resetPasswordCode");
+  if (!user) {
+    return null;
+  }
+
+  const expected = Buffer.from(user.resetPasswordCode, "hex");
+  const actual = Buffer.from(hashResetCode(user._id, code), "hex");
+  return crypto.timingSafeEqual(expected, actual) ? user : null;
 };
 
 export default mongoose.model("User", userSchema);

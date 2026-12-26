@@ -1,12 +1,12 @@
-import React, { useState } from "react";
+import React from "react";
 import { View, Pressable } from "react-native";
 import { useForm, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { Mail, CheckCircle, ChevronLeft } from "lucide-react-native";
+import { Mail } from "lucide-react-native";
 
-// Theme
-import { useTheme } from "@theme/useTheme";
+// Constants
+import { AppScreens } from "@constants/appScreens";
 
 // Rtk
 import { useForgotPasswordMutation } from "@api/authApi";
@@ -16,6 +16,7 @@ import { useFormServerErrors } from "@shared-hooks";
 
 // Components
 import AuthScreenLayout from "@components/auth/AuthScreenLayout";
+import AuthBackRow from "@components/auth/AuthBackRow";
 import AuthIcon from "@components/auth/AuthIcon";
 import AuthCard from "@components/auth/AuthCard";
 import { Input, InputField, InputSlot } from "@components/ui/input/Input";
@@ -27,60 +28,13 @@ const schema = z.object({
   email: z.email("Enter a valid email"),
 });
 
-// ---------------------------------------------------------------------------
-// Header
-// ---------------------------------------------------------------------------
-
 /**
- * Back button + page title, replacing the brand logo on this screen.
- * @param {() => void} [onBack=()=>{}]
- */
-function BackRow({ onBack = () => {} }) {
-  const { colors } = useTheme();
-
-  return (
-    <View className="flex-row items-center gap-2.5">
-      <Pressable
-        onPress={onBack}
-        className="w-9 h-9 items-center justify-center rounded-lg bg-white/[6] border border-white/[8]"
-      >
-        <ChevronLeft size={18} color={colors.surface.textSecondary} />
-      </Pressable>
-      <Text size="xl" bold className="text-white">
-        Reset Password
-      </Text>
-    </View>
-  );
-}
-
-/**
- * Confirmation state shown after a reset link is sent.
- * @param {() => void} [onPress=()=>{}] - Handler for the "Back to sign in" button
- * @param {string} [successColor=''] - Icon fill color; pass `colors.success.DEFAULT` from the active theme
- */
-function SuccessView({ onPress = () => {}, successColor = "" }) {
-  return (
-    <View className="items-center gap-md">
-      <CheckCircle size={48} color={successColor} />
-      <Text size="2xl" bold className="text-white text-center mt-sm">
-        Check your email
-      </Text>
-      <Text size="sm" className="text-white/50 text-center">
-        If that address is registered you&#39;ll receive a reset link shortly.
-      </Text>
-      <Button size="lg" onPress={onPress} className="mt-6 w-full">
-        <ButtonText>Back to sign in</ButtonText>
-      </Button>
-    </View>
-  );
-}
-
-/**
- * Email input form shown before a reset link is sent.
+ * Email input form shown before a reset code is sent.
  * @param {object} control - react-hook-form control object
  * @param {object} errors - react-hook-form field errors
  * @param {() => void} [onSubmit=()=>{}] - Pre-bound submit handler from `handleSubmit`
  * @param {boolean} [isLoading=false] - Shows spinner on the submit button while the request is in flight
+ * @param {() => void} [onHaveCode=()=>{}] - Handler for the "I already have a code" link
  * @param {() => void} [onBackToSignIn=()=>{}] - Handler for the "Back to sign in" link
  */
 function ForgotPasswordForm({
@@ -88,12 +42,13 @@ function ForgotPasswordForm({
   errors = {},
   onSubmit = () => {},
   isLoading = false,
+  onHaveCode = () => {},
   onBackToSignIn = () => {},
 }) {
   return (
     <>
       <Text size="sm" className="mb-6 text-white/50">
-        Enter your email and we&#39;ll send you a reset link.
+        Enter your email and we&#39;ll send you a code to set a new password.
       </Text>
 
       <Controller
@@ -129,8 +84,14 @@ function ForgotPasswordForm({
       />
 
       <Button size="lg" onPress={onSubmit} disabled={isLoading} className="mb-4">
-        {isLoading ? <ButtonSpinner /> : <ButtonText>Send reset link</ButtonText>}
+        {isLoading ? <ButtonSpinner /> : <ButtonText>Send code</ButtonText>}
       </Button>
+
+      <Pressable onPress={onHaveCode} className="py-sm">
+        <Text size="sm" bold className="text-primary text-center">
+          I already have a code
+        </Text>
+      </Pressable>
 
       <Pressable onPress={onBackToSignIn} className="py-sm">
         <Text size="sm" bold className="text-primary text-center">
@@ -145,7 +106,6 @@ function ForgotPasswordForm({
  * Forgot Password Screen
  */
 export default function ForgotPasswordScreen({ navigation }) {
-  const { colors } = useTheme();
   const {
     control,
     handleSubmit,
@@ -153,13 +113,14 @@ export default function ForgotPasswordScreen({ navigation }) {
     formState: { errors },
   } = useForm({ resolver: zodResolver(schema) });
   const [forgotPassword, { isLoading, error }] = useForgotPasswordMutation();
-  const [submitted, setSubmitted] = useState(false);
   useFormServerErrors(error, setError, { fallbackField: "email" });
+
+  const openReset = ({ email }) => navigation.navigate(AppScreens.RESET_PASSWORD, { email });
 
   async function onSubmit(data) {
     try {
       await forgotPassword(data).unwrap();
-      setSubmitted(true);
+      openReset(data);
     } catch {
       // error surfaced via useFormServerErrors
     }
@@ -167,19 +128,16 @@ export default function ForgotPasswordScreen({ navigation }) {
 
   return (
     <AuthScreenLayout centered={false}>
-      <BackRow onBack={() => navigation.goBack()} />
+      <AuthBackRow title="Reset Password" onBack={() => navigation.goBack()} />
       <AuthCard>
-        {submitted ? (
-          <SuccessView onPress={() => navigation.goBack()} successColor={colors.success.DEFAULT} />
-        ) : (
-          <ForgotPasswordForm
-            control={control}
-            errors={errors}
-            onSubmit={handleSubmit(onSubmit)}
-            isLoading={isLoading}
-            onBackToSignIn={() => navigation.goBack()}
-          />
-        )}
+        <ForgotPasswordForm
+          control={control}
+          errors={errors}
+          onSubmit={handleSubmit(onSubmit)}
+          isLoading={isLoading}
+          onHaveCode={handleSubmit(openReset)}
+          onBackToSignIn={() => navigation.goBack()}
+        />
       </AuthCard>
     </AuthScreenLayout>
   );
