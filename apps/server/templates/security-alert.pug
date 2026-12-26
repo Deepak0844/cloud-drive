@@ -32,5 +32,6 @@ block content
     .alert-box.alert-danger
       strong Important: 
       | If you did not authorize this action, please contact support immediately.
-    div(style="margin-top: 25px;")
-      a.button(href=actionUrl || '#') #{actionLabel || 'Secure Account'}
+    if actionUrl
+      div(style="margin-top: 25px;")
+        a.button(href=actionUrl) #{actionLabel || 'Secure Account'}

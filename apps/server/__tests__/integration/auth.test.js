@@ -1,4 +1,5 @@
 import { jest } from "@jest/globals";
+import nodemailer from "nodemailer";
 import request from "#test-helpers/request.helper.js";
 
 // App
@@ -17,6 +18,18 @@ import EmailService from "#services/emailService.js";
 // Helpers
 import { setupTests, teardownTests, resetTests } from "#test-helpers/db.helper.js";
 import { createTestUser, getAuthHeader } from "#test-helpers/auth.helper.js";
+
+/** Replaces only the mail server, so that the real templates are used. Returns the list the sent emails go to. */
+function catchSentEmails() {
+  const sent = [];
+  jest.spyOn(nodemailer, "createTransport").mockReturnValue({
+    sendMail: async (mail) => {
+      sent.push(mail);
+      return { messageId: "test" };
+    },
+  });
+  return sent;
+}
 
 describe("Auth API", () => {
   beforeAll(async () => {
@@ -177,6 +190,18 @@ describe("Auth API", () => {
       expect(recipients).toEqual([user.email]);
     });
 
+    it("test_updateProfile_newEmail_sendsEmailWithoutButton", async () => {
+      const user = await createTestUser();
+      const sent = catchSentEmails();
+
+      await update(user, { email: "new@example.com", currentPassword: "TestPass@123!" }).expect(200);
+
+      expect(sent).toHaveLength(1);
+      expect(sent[0].to).toBe(user.email);
+      expect(sent[0].html).toContain("Your account now uses a different email address.");
+      expect(sent[0].html).not.toContain('class="button"');
+    });
+
     it("test_updateProfile_manyWrongPasswords_blocksGuessingOnly", async () => {
       const user = await createTestUser();
       const guess = () => update(user, { email: "new@example.com", currentPassword: "WrongPass@123!" });
@@ -255,6 +280,20 @@ describe("Auth API", () => {
 
       expect(sendEmail).toHaveBeenCalledTimes(1);
       expect(sendEmail.mock.calls[0][0].data.actionUrl).toBe(`${Env.APP_BASE_URL}/forgot-password`);
+    });
+
+    it("test_updatePassword_validRequest_showsButtonInEmail", async () => {
+      const user = await createTestUser();
+      const sent = catchSentEmails();
+
+      await request(app)
+        .put("/api/v1/auth/password")
+        .set(getAuthHeader(user))
+        .send({ currentPassword: "TestPass@123!", newPassword: "NewPass@456!" })
+        .expect(200);
+
+      expect(sent).toHaveLength(1);
+      expect(sent[0].html).toContain(`<a class="button" href="${Env.APP_BASE_URL}/forgot-password">Reset Password</a>`);
     });
   });
 
