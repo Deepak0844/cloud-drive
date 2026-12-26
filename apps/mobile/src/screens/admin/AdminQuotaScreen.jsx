@@ -23,6 +23,7 @@ import Skeleton from "@components/ui/skeleton/Skeleton";
 import ScreenLayout from "@components/ui/screen/ScreenLayout";
 import GlassHeader from "@components/ui/header/GlassHeader";
 import GlassCard from "@components/ui/glass/GlassCard";
+import DrawerMenuButton from "@components/ui/glass/DrawerMenuButton";
 import Badge from "@components/ui/badge/Badge";
 import EmptyState from "@components/ui/empty-state/EmptyState";
 import Text from "@components/ui/text/Text";
@@ -84,7 +85,7 @@ function QuotaRequestRow({
   );
 }
 
-export default function AdminQuotaScreen() {
+export default function AdminQuotaScreen({ navigation = {} }) {
   const requestsQuery = useGetQuotaRequestsInfiniteQuery();
   const { isLoading, isError, refetch } = requestsQuery;
   const { items, loadMore } = usePagedList(requestsQuery);
@@ -94,7 +95,7 @@ export default function AdminQuotaScreen() {
 
   return (
     <ScreenLayout>
-      <GlassHeader title="Quota Requests" />
+      <GlassHeader title="Quota Requests" left={<DrawerMenuButton navigation={navigation} />} />
 
       <Skeleton loading={isLoading}>
         <FlatList
