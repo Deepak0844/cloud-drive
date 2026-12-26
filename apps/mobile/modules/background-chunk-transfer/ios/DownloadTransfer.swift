@@ -158,12 +158,12 @@ final class DownloadTransfer: ActiveTransfer {
   /// A saved part always carries the sign-in it was started with, so this has to start over.
   private func renewToken() {
     guard !hasRenewed else { return end(.failed(.signedOut)) }
-    // Without a known token the first answer is the stored one, which may have expired as well
-    hasRenewed = token != nil
     host.http.renewToken(rejected: token) { [weak self] result in
       guard let self, !self.isClosed else { return }
       switch result {
-      case .success: self.request()
+      case .success(let renewal):
+        self.hasRenewed = renewal.isNew
+        self.request()
       case .failure(let failure): self.end(.failed(failure))
       }
     }

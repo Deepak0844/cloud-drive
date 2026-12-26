@@ -39,7 +39,7 @@ final class UploadTransfer: ActiveTransfer {
   private var isFinalizing = false
   private var hasStartedOver = false
   private var delayedChunks = 0
-  // The newest sign-in, until the server has accepted a chunk with it
+  // The sign-in the server issued last, until it has accepted a chunk with it
   private var untestedToken: String?
   // Chunks that were under way when the file was paused are sent again; the percent does not go back for that
   private var minProgress: Double
@@ -367,9 +367,11 @@ final class UploadTransfer: ActiveTransfer {
       guard let self, !self.isClosed else { return }
       self.isRenewing = false
       switch result {
-      case .success(let token):
-        // The stored sign-in may be older than the refused one of an earlier app process
-        self.untestedToken = chunk.token == nil ? nil : token
+      case .success(let renewal):
+        let token = renewal.token
+        if renewal.isNew {
+          self.untestedToken = token
+        }
         // The other waiting tasks carry the old sign-in: each would send 5 MB only to be refused
         let outdated = self.runningChunks.values.filter { $0.token != token && $0.task.countOfBytesSent == 0 }
         self.abandonChunks { running in outdated.contains { $0.index == running.index } }
