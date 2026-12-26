@@ -121,7 +121,12 @@ export function Button({ className, variant = "default", size = "default", ...pr
     );
   }
   return (
-    <UIButton {...props} className={buttonStyle({ variant, size, class: className })} context={{ variant, size }} />
+    <UIButton
+      {...props}
+      isDisabled={props.disabled}
+      className={buttonStyle({ variant, size, class: className })}
+      context={{ variant, size }}
+    />
   );
 }
 
