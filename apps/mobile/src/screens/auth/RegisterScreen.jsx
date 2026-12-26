@@ -3,7 +3,7 @@ import { View, Pressable } from "react-native";
 import { useForm, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { Mail, Eye, EyeOff, User, Check, ChevronLeft } from "lucide-react-native";
+import { Mail, Eye, EyeOff, User, Check } from "lucide-react-native";
 
 // Utils
 import { getPasswordError } from "@utils/passwordRules";
@@ -19,6 +19,7 @@ import { useFormServerErrors } from "@shared-hooks";
 
 // Components
 import AuthScreenLayout from "@components/auth/AuthScreenLayout";
+import AuthBackRow from "@components/auth/AuthBackRow";
 import AuthIcon from "@components/auth/AuthIcon";
 import AuthCard from "@components/auth/AuthCard";
 import { Input, InputField, InputSlot } from "@components/ui/input/Input";
@@ -85,32 +86,6 @@ function PasswordStrengthMeter({ password = "" }) {
       ))}
       <Text size="2xs" bold style={{ color: fillColor }} className="ml-1">
         {label}
-      </Text>
-    </View>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Header
-// ---------------------------------------------------------------------------
-
-/**
- * Back button + page title, replacing the brand logo on this screen.
- * @param {() => void} [onBack=()=>{}]
- */
-function BackRow({ onBack = () => {} }) {
-  const { colors } = useTheme();
-
-  return (
-    <View className="flex-row items-center gap-2.5">
-      <Pressable
-        onPress={onBack}
-        className="w-9 h-9 items-center justify-center rounded-lg bg-white/[6] border border-white/[8]"
-      >
-        <ChevronLeft size={18} color={colors.surface.textSecondary} />
-      </Pressable>
-      <Text size="xl" bold className="text-white">
-        Create Account
       </Text>
     </View>
   );
@@ -324,7 +299,7 @@ export default function RegisterScreen({ navigation }) {
 
   return (
     <AuthScreenLayout centered={false}>
-      <BackRow onBack={() => navigation.goBack()} />
+      <AuthBackRow title="Create Account" onBack={() => navigation.goBack()} />
       <AuthCard>
         <RegisterForm
           control={control}
