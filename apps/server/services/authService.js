@@ -98,7 +98,7 @@ async function assertCurrentPassword(userWithPassword, currentPassword = "") {
 }
 
 /** Tells the owner that the password or address was changed. Not optional: a thief could switch it off first. */
-function sendAccountChangeEmail(user, title, message) {
+function sendAccountChangeEmail(user, title, message, action = { actionUrl: null, actionLabel: null }) {
   EmailService.sendTemplateEmail({
     email: user.email,
     subject: title,
@@ -109,11 +109,28 @@ function sendAccountChangeEmail(user, title, message) {
       alertTitle: title,
       alertMessage: message,
       alertType: "security",
-      actionUrl: null,
-      actionLabel: null,
       session: null,
+      ...action,
     },
   }).catch((ex) => logger.error("[Account Email] Failed:", ex));
+}
+
+/** Tells the owner that the password was changed, in the settings or by a reset, and how to get the account back. */
+function informAboutNewPassword(user) {
+  NotificationService.createNotification(
+    user._id,
+    NotificationTypes.SECURITY_ALERT,
+    "Password Changed",
+    "Your account password was just changed. If this wasn't you, please contact support immediately."
+  ).catch(() => {});
+
+  const resetPage = `${config.APP_BASE_URL}/forgot-password`;
+  sendAccountChangeEmail(
+    user,
+    "Your Cloud Drive password was changed",
+    `The password of your account was just changed, and your devices have to sign in again. If this wasn't you, set a new password right away: ${resetPage}`,
+    { actionUrl: resetPage, actionLabel: "Reset Password" }
+  );
 }
 
 /**
@@ -153,18 +170,7 @@ async function updatePassword(userId, currentPassword, newPassword, user) {
   await userWithPassword.save();
   await RefreshSessionService.revokeAllForUser(userWithPassword._id);
 
-  NotificationService.createNotification(
-    userWithPassword._id,
-    NotificationTypes.SECURITY_ALERT,
-    "Password Changed",
-    "Your account password was just changed. If this wasn't you, please contact support immediately."
-  ).catch(() => {});
-
-  sendAccountChangeEmail(
-    userWithPassword,
-    "Your Cloud Drive password was changed",
-    "Your account password was just changed successfully. If you did not make this change, please contact support to secure your account."
-  );
+  informAboutNewPassword(userWithPassword);
 
   return userWithPassword;
 }
@@ -228,6 +234,7 @@ async function resetPassword({ token, email, code }, password) {
   user.clearPasswordReset();
   await user.save();
   await RefreshSessionService.revokeAllForUser(user._id);
+  informAboutNewPassword(user);
 
   return user;
 }

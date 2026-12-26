@@ -8,6 +8,7 @@ import app from "#app";
 import Env from "#config/env.js";
 
 // Models
+import Notification from "#models/Notification.js";
 import User from "#models/User.js";
 
 // Services
@@ -241,6 +242,22 @@ describe("Auth API", () => {
     });
   });
 
+  describe("PUT /api/v1/auth/password", () => {
+    it("test_updatePassword_validRequest_sendsEmailWithWorkingButton", async () => {
+      const user = await createTestUser();
+      const sendEmail = jest.spyOn(EmailService, "sendTemplateEmail").mockResolvedValue();
+
+      await request(app)
+        .put("/api/v1/auth/password")
+        .set(getAuthHeader(user))
+        .send({ currentPassword: "TestPass@123!", newPassword: "NewPass@456!" })
+        .expect(200);
+
+      expect(sendEmail).toHaveBeenCalledTimes(1);
+      expect(sendEmail.mock.calls[0][0].data.actionUrl).toBe(`${Env.APP_BASE_URL}/forgot-password`);
+    });
+  });
+
   describe("POST /api/v1/auth/forgot-password", () => {
     it("should send reset email", async () => {
       const user = await createTestUser();
@@ -425,6 +442,64 @@ describe("Auth API", () => {
         .set("X-Platform", "mobile")
         .set("X-Refresh-Token", login.body.data.refreshToken)
         .expect(401);
+    });
+
+    const waitForNotification = async (user) => {
+      for (let attempt = 0; attempt < 40; attempt++) {
+        const found = await Notification.findOne({ user: user._id, title: "Password Changed" });
+        if (found) {
+          return found;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      return null;
+    };
+
+    it.each(["code", "link"])("test_resetPassword_with_%s_informsOwner", async (proof) => {
+      const user = await createTestUser();
+      const { code, token } = await requestReset(user);
+      EmailService.sendTemplateEmail.mockClear();
+
+      await reset(proof === "code" ? { email: user.email, code } : { token }).expect(200);
+
+      expect(EmailService.sendTemplateEmail).toHaveBeenCalledTimes(1);
+      const [mail] = EmailService.sendTemplateEmail.mock.calls[0];
+      const resetPage = `${Env.APP_BASE_URL}/forgot-password`;
+      expect(mail).toMatchObject({ email: user.email, subject: "Your Cloud Drive password was changed" });
+      expect(mail.data.actionUrl).toBe(resetPage);
+      expect(mail.plainTextMessage).toContain(resetPage);
+      expect(JSON.stringify(mail)).not.toContain(NEW_PASSWORD);
+      expect(await waitForNotification(user)).not.toBeNull();
+    });
+
+    it("test_resetPassword_securityAlertsOff_stillSendsEmail", async () => {
+      const user = await createTestUser({ notification_preferences: { security_alerts: false } });
+      const { code } = await requestReset(user);
+      EmailService.sendTemplateEmail.mockClear();
+
+      await reset({ email: user.email, code }).expect(200);
+
+      expect(EmailService.sendTemplateEmail).toHaveBeenCalledTimes(1);
+    });
+
+    it("test_resetPassword_wrongCode_sendsNoEmail", async () => {
+      const user = await createTestUser();
+      const { code } = await requestReset(user);
+      EmailService.sendTemplateEmail.mockClear();
+
+      await reset({ email: user.email, code: wrongCode(code) }).expect(400);
+
+      expect(EmailService.sendTemplateEmail).not.toHaveBeenCalled();
+    });
+
+    it("test_resetPassword_emailFails_stillChangesPassword", async () => {
+      const user = await createTestUser();
+      const { code } = await requestReset(user);
+      EmailService.sendTemplateEmail.mockRejectedValue(new Error("mail server not reachable"));
+
+      await reset({ email: user.email, code }).expect(200);
+
+      await request(app).post("/api/v1/auth/login").send({ email: user.email, password: NEW_PASSWORD }).expect(200);
     });
 
     it.each([{}, { email: "test@example.com" }, { email: "test@example.com", code: "1234" }])(
