@@ -24,6 +24,7 @@ import Skeleton from "@components/ui/skeleton/Skeleton";
 import ScreenLayout from "@components/ui/screen/ScreenLayout";
 import GlassHeader from "@components/ui/header/GlassHeader";
 import GlassCard from "@components/ui/glass/GlassCard";
+import DrawerMenuButton from "@components/ui/glass/DrawerMenuButton";
 import Text from "@components/ui/text/Text";
 import IconButton from "@components/ui/icon-button/IconButton";
 import EmptyState from "@components/ui/empty-state/EmptyState";
@@ -94,6 +95,7 @@ export default function AdminDashboardScreen({ navigation = {} }) {
   return (
     <ScreenLayout>
       <GlassHeader
+        left={<DrawerMenuButton navigation={navigation} />}
         titleElement={
           <View className="flex-1">
             <Text size="2xs" bold className="text-secondary uppercase tracking-widest">

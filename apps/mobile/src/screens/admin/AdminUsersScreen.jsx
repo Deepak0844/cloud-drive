@@ -23,6 +23,7 @@ import Skeleton from "@components/ui/skeleton/Skeleton";
 import ScreenLayout from "@components/ui/screen/ScreenLayout";
 import GlassHeader from "@components/ui/header/GlassHeader";
 import GlassCard from "@components/ui/glass/GlassCard";
+import DrawerMenuButton from "@components/ui/glass/DrawerMenuButton";
 import EmptyState from "@components/ui/empty-state/EmptyState";
 import Text from "@components/ui/text/Text";
 import Button, { ButtonText } from "@components/ui/button/Button";
@@ -74,7 +75,7 @@ function UserRow({ user = {}, onToggleStatus = () => {}, onEditQuota = () => {} 
   );
 }
 
-export default function AdminUsersScreen() {
+export default function AdminUsersScreen({ navigation = {} }) {
   const usersQuery = useGetUsersInfiniteQuery();
   const { isLoading, isError, refetch } = usersQuery;
   const { items, loadMore } = usePagedList(usersQuery);
@@ -117,7 +118,7 @@ export default function AdminUsersScreen() {
 
   return (
     <ScreenLayout>
-      <GlassHeader title="Users" />
+      <GlassHeader title="Users" left={<DrawerMenuButton navigation={navigation} />} />
 
       <Skeleton loading={isLoading}>
         <FlatList
