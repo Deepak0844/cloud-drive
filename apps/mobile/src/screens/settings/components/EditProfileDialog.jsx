@@ -48,8 +48,6 @@ export default function EditProfileDialog({ visible = false, currentName = "", o
       onClose={onClose}
       size="md"
       title="Edit Profile"
-      contentClassName="bg-surface rounded-2xl p-2"
-      footerClassName="gap-3 mt-2"
       onCancel={onClose}
       onConfirm={handleConfirm}
       confirmLabel="Save"

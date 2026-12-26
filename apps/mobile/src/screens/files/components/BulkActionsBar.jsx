@@ -121,8 +121,6 @@ export default function BulkActionsBar({
         onClose={() => setShowDeleteConfirm(false)}
         size="md"
         title="Delete selected"
-        contentClassName="bg-surface rounded-2xl p-2"
-        footerClassName="gap-3 mt-2"
         onCancel={() => setShowDeleteConfirm(false)}
         onConfirm={handleDeleteConfirm}
         confirmLabel="Delete"
