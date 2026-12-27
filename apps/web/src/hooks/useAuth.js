@@ -13,8 +13,16 @@ import { Roles } from "@shared-constants/constants";
 import AuthUtils from "@utils/authUtils";
 import { TimeUtils } from "@shared-utils/utils";
 
-/** The pages an admin can open. All others are for normal users only. */
-const ADMIN_PAGES = [PageUrls.AdminPage, PageUrls.AdminUsersPage, PageUrls.AdminQuotaPage, PageUrls.SettingsPage];
+const ADMIN_ONLY_PAGES = [PageUrls.AdminPage, PageUrls.AdminUsersPage, PageUrls.AdminQuotaPage];
+
+/** The page to open after sign-in: the requested one, or the start page if this role can't open it. */
+function pageAfterLogin(role, requestedPage) {
+  const isAdminOnly = ADMIN_ONLY_PAGES.includes(requestedPage);
+  if (role === Roles.ADMIN) {
+    return isAdminOnly || requestedPage === PageUrls.SettingsPage ? requestedPage : PageUrls.AdminPage;
+  }
+  return isAdminOnly ? PageUrls.MyFilesPage : requestedPage;
+}
 
 /**
  * Custom hook for Authentication related actions.
@@ -33,19 +41,13 @@ export function useAuth() {
 
   /**
    * Login Function.
-   * On success, shows a toast, waits 1 seconds, then opens the page the user came from. An admin who
-   * can't open that page gets the dashboard.
+   * On success, shows a toast, waits 1 seconds, then opens the page the user came from, if they can open it.
    */
   async function login(credentials, redirectTo = PageUrls.MyFilesPage, options = {}) {
     await loginMutation({ ...credentials, ...options }).unwrap();
     setLoginSuccess(true);
     await TimeUtils.delay(1000);
-    const role = AuthUtils.getUserRole();
-    if (role === Roles.ADMIN && !ADMIN_PAGES.includes(redirectTo)) {
-      navigate(PageUrls.AdminPage, { replace: true });
-    } else {
-      navigate(redirectTo, { replace: true });
-    }
+    navigate(pageAfterLogin(AuthUtils.getUserRole(), redirectTo), { replace: true });
   }
 
   /**
