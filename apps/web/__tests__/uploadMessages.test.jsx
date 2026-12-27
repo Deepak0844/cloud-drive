@@ -85,4 +85,10 @@ describe("Messages of a failed upload", () => {
 
     expect(messages()).toEqual(["Network Error"]);
   });
+
+  it("test_message_computerInLightMode_usesTheColorsForDarkBackgrounds", async () => {
+    await upload(SMALL_FILE, "/files/upload", () => NO_SPACE);
+
+    expect(document.querySelector("[data-sonner-toaster]").dataset.sonnerTheme).toBe("dark");
+  });
 });
