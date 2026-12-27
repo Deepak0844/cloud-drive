@@ -174,11 +174,15 @@ function SettingsPage() {
                       label: "Email Notifications",
                       desc: "Receive updates about file sharing and system alerts",
                     },
-                    {
-                      name: "storage_alerts",
-                      label: "Storage Alerts",
-                      desc: "Get notified when your drive usage exceeds 80%",
-                    },
+                    ...(isAdmin
+                      ? []
+                      : [
+                          {
+                            name: "storage_alerts",
+                            label: "Storage Alerts",
+                            desc: "Get notified when your drive usage exceeds 80%",
+                          },
+                        ]),
                     {
                       name: "security_alerts",
                       label: "Security Alerts",
