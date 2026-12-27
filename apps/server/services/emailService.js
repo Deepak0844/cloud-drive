@@ -51,7 +51,7 @@ async function sendTemplateEmail(options) {
     const templatePath = path.join(__dirname, "../templates", `${templateName}.pug`);
     const logoPath = path.join(__dirname, "../public/assets/logo.png");
 
-    const html = pug.renderFile(templatePath, data);
+    const html = pug.renderFile(templatePath, { ...data, settingsUrl: `${config.APP_BASE_URL}/settings` });
 
     await sendEmail({
       email,

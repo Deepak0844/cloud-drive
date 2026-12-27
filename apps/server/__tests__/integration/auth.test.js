@@ -98,6 +98,19 @@ describe("Auth API", () => {
 
       expect(response.body.success).toBe(false);
     });
+
+    it("test_register_validRequest_sendsEmailWithSettingsLink", async () => {
+      const sent = catchSentEmails();
+
+      await request(app)
+        .post("/api/v1/auth/register")
+        .send({ name: "Test User", email: "test@example.com", password: "Password@123!" })
+        .expect(201);
+
+      expect(sent).toHaveLength(1);
+      expect(sent[0].html).toContain(`href="${Env.APP_BASE_URL}/settings"`);
+      expect(sent[0].html).not.toContain('href="#"');
+    });
   });
 
   describe("POST /api/v1/auth/login", () => {
