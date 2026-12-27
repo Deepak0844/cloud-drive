@@ -13,6 +13,9 @@ import { Roles } from "@shared-constants/constants";
 import AuthUtils from "@utils/authUtils";
 import { TimeUtils } from "@shared-utils/utils";
 
+/** The pages an admin can open. All others are for normal users only. */
+const ADMIN_PAGES = [PageUrls.AdminPage, PageUrls.AdminUsersPage, PageUrls.AdminQuotaPage, PageUrls.SettingsPage];
+
 /**
  * Custom hook for Authentication related actions.
  * Centralizes login, logout, and registration with redirection logic.
@@ -30,14 +33,15 @@ export function useAuth() {
 
   /**
    * Login Function.
-   * On success, shows a toast, waits 1 seconds, then navigates based on role.
+   * On success, shows a toast, waits 1 seconds, then opens the page the user came from. An admin who
+   * can't open that page gets the dashboard.
    */
   async function login(credentials, redirectTo = PageUrls.MyFilesPage, options = {}) {
     await loginMutation({ ...credentials, ...options }).unwrap();
     setLoginSuccess(true);
     await TimeUtils.delay(1000);
     const role = AuthUtils.getUserRole();
-    if (role === Roles.ADMIN) {
+    if (role === Roles.ADMIN && !ADMIN_PAGES.includes(redirectTo)) {
       navigate(PageUrls.AdminPage, { replace: true });
     } else {
       navigate(redirectTo, { replace: true });
