@@ -76,6 +76,22 @@ describe("Folder API", () => {
     });
   });
 
+  describe("GET /api/v1/folders with filters", () => {
+    it.each([
+      ["", 1],
+      ["&category=image", 0],
+      ["&minSize=1000", 0],
+      ["&startDate=2000-01-01", 1],
+      ["&endDate=2000-01-01", 0],
+    ])("test_getFolders_favorites_filter_%s_returns_%i", async (filter, expected) => {
+      await Folder.create({ name: "Favorite", user: user._id, is_favorite: true });
+
+      const response = await request(app).get(`/api/v1/folders?isFavorite=true${filter}`).set(authHeader).expect(200);
+
+      expect(response.body.data).toHaveLength(expected);
+    });
+  });
+
   describe("GET /api/v1/folders/:id", () => {
     it("should get folder details and content", async () => {
       const folder = await Folder.create({ name: "Details", user: user._id });

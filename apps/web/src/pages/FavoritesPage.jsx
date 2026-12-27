@@ -50,6 +50,7 @@ function FavoritesPage() {
   const { data: foldersData, isLoading: foldersLoading } = useGetFoldersQuery({
     isFavorite: "true",
     search: debouncedSearch || undefined,
+    ...advancedFilters,
   });
 
   const {
@@ -61,6 +62,7 @@ function FavoritesPage() {
   } = useGetFilesInfiniteQuery({
     isFavorite: "true",
     search: debouncedSearch || undefined,
+    ...advancedFilters,
     ps: pageSize,
   });
 
