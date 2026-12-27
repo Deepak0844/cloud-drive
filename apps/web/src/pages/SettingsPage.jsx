@@ -8,6 +8,7 @@ import { motion } from "framer-motion";
 
 // Utils
 import { profileFormSchema } from "@schemas/settingsSchemas";
+import AuthUtils from "@utils/authUtils";
 
 // Services (RTK Query hooks)
 import { useGetMeQuery, useUpdateProfileMutation } from "@services/api/authApi";
@@ -38,7 +39,7 @@ function SettingsPage() {
 
   // Derived / computed variables
   const user = userResponse;
-  const isAdmin = user?.role === Roles.ADMIN;
+  const isAdmin = (user?.role ?? AuthUtils.getUserRole()) === Roles.ADMIN;
 
   // RTK Query hooks (continued)
   const { data: breakdown, isLoading: breakdownLoading } = useGetQuotaBreakdownQuery(undefined, { skip: isAdmin });
@@ -106,7 +107,7 @@ function SettingsPage() {
     <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="flex flex-col gap-8 pb-32">
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
         {/* Left Side: Profile & Security */}
-        <div className="lg:col-span-8 flex flex-col gap-8">
+        <div className={`${isAdmin ? "lg:col-span-12" : "lg:col-span-8"} flex flex-col gap-8`}>
           <Form {...form}>
             <form onSubmit={form.handleSubmit((values) => handleUpdateProfile(values, true))}>
               <Card className="glass-card rounded-4xl border-transparent shadow-md overflow-hidden p-8 bg-white/5">
@@ -241,15 +242,16 @@ function SettingsPage() {
           </Form>
         </div>
 
-        {/* Right Side: Storage Dashboard */}
-        <StorageDashboardCard
-          usage={usage}
-          usageLoading={usageLoading}
-          sortedBreakdown={sortedBreakdown}
-          breakdownLoading={breakdownLoading}
-          isAdmin={isAdmin}
-          onRequestQuota={handleRequestQuota}
-        />
+        {/* Right Side: Storage Dashboard. Admins have no storage of their own. */}
+        {isAdmin ? null : (
+          <StorageDashboardCard
+            usage={usage}
+            usageLoading={usageLoading}
+            sortedBreakdown={sortedBreakdown}
+            breakdownLoading={breakdownLoading}
+            onRequestQuota={handleRequestQuota}
+          />
+        )}
       </div>
       <QuotaRequestModal open={quotaModalVisible} onClose={() => setQuotaModalVisible(false)} />
       <ChangePasswordModal open={passwordModalVisible} onClose={() => setPasswordModalVisible(false)} />
