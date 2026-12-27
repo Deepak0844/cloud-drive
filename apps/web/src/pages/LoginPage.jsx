@@ -43,7 +43,7 @@ function LoginPage() {
 
   // Derived / computed variables
   // Redirect back to the page the user came from, or to the dashboard
-  const from = location.state?.from?.pathname ?? PageUrls.DashboardPage;
+  const from = location.state?.from ?? { pathname: PageUrls.DashboardPage };
 
   // Event handlers
 

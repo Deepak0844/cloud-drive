@@ -15,13 +15,23 @@ import { TimeUtils } from "@shared-utils/utils";
 
 const ADMIN_ONLY_PAGES = [PageUrls.AdminPage, PageUrls.AdminUsersPage, PageUrls.AdminQuotaPage];
 
-/** The page to open after sign-in: the requested one, or the start page if this role can't open it. */
-function pageAfterLogin(role, requestedPage) {
+/** The requested page, or the start page if this role can't open it. */
+function allowedPage(role, requestedPage) {
   const isAdminOnly = ADMIN_ONLY_PAGES.includes(requestedPage);
   if (role === Roles.ADMIN) {
     return isAdminOnly || requestedPage === PageUrls.SettingsPage ? requestedPage : PageUrls.AdminPage;
   }
   return isAdminOnly ? PageUrls.MyFilesPage : requestedPage;
+}
+
+/**
+ * The address to open after sign-in. The part after "?", such as the open folder, is kept only for the
+ * requested page, and not if another user's session had expired there.
+ */
+function addressAfterLogin({ pathname: requestedPage, search = "" }) {
+  const pathname = allowedPage(AuthUtils.getUserRole(), requestedPage);
+  const isSearchKept = pathname === requestedPage && !AuthUtils.isOtherUserThanBefore();
+  return { pathname, search: isSearchKept ? search : "" };
 }
 
 /**
@@ -43,11 +53,11 @@ export function useAuth() {
    * Login Function.
    * On success, shows a toast, waits 1 seconds, then opens the page the user came from, if they can open it.
    */
-  async function login(credentials, redirectTo = PageUrls.MyFilesPage, options = {}) {
+  async function login(credentials, from = { pathname: PageUrls.MyFilesPage }, options = {}) {
     await loginMutation({ ...credentials, ...options }).unwrap();
     setLoginSuccess(true);
     await TimeUtils.delay(1000);
-    navigate(pageAfterLogin(AuthUtils.getUserRole(), redirectTo), { replace: true });
+    navigate(addressAfterLogin(from), { replace: true });
   }
 
   /**

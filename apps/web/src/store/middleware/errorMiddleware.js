@@ -43,12 +43,12 @@ export default function rtkQueryErrorMiddleware(api) {
         AuthUtils.clearSession();
 
         if (!suppressGlobalError) {
-          const { pathname } = window.location;
+          const { pathname, search } = window.location;
           // Several requests can fail one after the other. Only the first one still knows the opened page,
           // and a late one must not cancel a sign-in that has started.
           if (pathname !== PageUrls.LoginPage) {
             api.dispatch({ type: "api/resetApiState" });
-            Navigation.globalNavigate(PageUrls.LoginPage, { replace: true, state: { from: { pathname } } });
+            Navigation.globalNavigate(PageUrls.LoginPage, { replace: true, state: { from: { pathname, search } } });
           }
           return next(action);
         }

@@ -19,6 +19,8 @@ import { startApiServer } from "./apiServer";
 
 MotionGlobalConfig.skipAnimations = true;
 
+const OPEN_FOLDER = `${PageUrls.MyFilesPage}?folder=f1`;
+
 function Root() {
   return (
     <>
@@ -35,6 +37,7 @@ describe("Signing in after the session expired", () => {
     cleanup();
     store.dispatch(baseApi.util.resetApiState());
     localStorage.clear();
+    sessionStorage.clear();
     await server.close();
   });
 
@@ -42,9 +45,13 @@ describe("Signing in after the session expired", () => {
     [Roles.USER, Roles.USER, PageUrls.SettingsPage, PageUrls.SettingsPage],
     [Roles.ADMIN, Roles.ADMIN, PageUrls.AdminUsersPage, PageUrls.AdminUsersPage],
     [Roles.ADMIN, Roles.USER, PageUrls.AdminUsersPage, PageUrls.MyFilesPage],
+    [Roles.USER, Roles.USER, OPEN_FOLDER, OPEN_FOLDER],
+    [Roles.USER, Roles.USER, OPEN_FOLDER, PageUrls.MyFilesPage, "otherUser"],
+    [Roles.USER, Roles.USER, OPEN_FOLDER, OPEN_FOLDER, "u1", "redirectedByThePageGuard"],
+    [Roles.USER, Roles.USER, OPEN_FOLDER, PageUrls.MyFilesPage, "otherUser", "redirectedByThePageGuard"],
   ])(
     "test_login_expiredSessionOf_%s_nowSigningIn_%s_openedPage_%s_opens_%s",
-    async (oldRole, newRole, openedPage, expectedPage) => {
+    async (oldRole, newRole, openedPage, expectedPage, oldId = "u1", redirectedBy = "") => {
       const user = { id: "u1", name: "Test", email: "test@example.com", role: newRole };
       let isSignedIn = false;
       server = await startApiServer(({ path }) => {
@@ -57,7 +64,8 @@ describe("Signing in after the session expired", () => {
         if (path.endsWith("/quota/usage")) return { data: { percentage: 1, used_bytes: 1, quota_bytes: 100 } };
         return { data: [], pagination: { page: 1, hasNext: false } };
       });
-      AuthUtils.storeUserInfoInLocalStorage({ ...user, role: oldRole });
+      AuthUtils.storeUserInfoInLocalStorage({ ...user, id: oldId, role: oldRole });
+      if (redirectedBy) AuthUtils.clearSession(); // the guard is the one that finds no user
       window.history.pushState({}, "", openedPage);
       const router = createBrowserRouter([
         {
@@ -83,7 +91,7 @@ describe("Signing in after the session expired", () => {
       fireEvent.click(screen.getByRole("button", { name: "Sign In" }));
 
       await expect.poll(() => window.location.pathname, { timeout: 5000 }).not.toBe(PageUrls.LoginPage);
-      expect(window.location.pathname).toBe(expectedPage);
+      expect(window.location.pathname + window.location.search).toBe(expectedPage);
       router.dispose();
     },
     15000
