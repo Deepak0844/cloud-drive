@@ -24,6 +24,8 @@ function Navbar({ isMobile, setDrawerVisible }) {
     if (pathname.startsWith(PageUrls.TrashPage)) return PageNames.TRASH;
     if (pathname.startsWith(PageUrls.SettingsPage)) return PageNames.SETTINGS;
     if (pathname.startsWith(PageUrls.AdminPage)) return PageNames.ADMIN;
+    if (pathname.startsWith(PageUrls.AdminUsersPage)) return PageNames.ADMIN_USERS;
+    if (pathname.startsWith(PageUrls.AdminQuotaPage)) return PageNames.ADMIN_QUOTA;
     return "Cloud Drive";
   }
 
