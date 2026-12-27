@@ -1,10 +1,13 @@
 import { z } from "zod";
 
+// Constants
+import { ErrorMessages } from "#constants/generalConstants.js";
+
 export const initChunkedUploadSchema = z.object({
   body: z.object({
     fileName: z.string().min(1, "File name is required"),
     totalChunks: z.number().int().positive("Total chunks must be a positive integer"),
-    fileSize: z.number().int().positive("File size must be a positive integer"),
+    fileSize: z.number().int().positive(ErrorMessages.FILE_EMPTY),
     folderId: z.string().nullable().optional(),
   }),
 });

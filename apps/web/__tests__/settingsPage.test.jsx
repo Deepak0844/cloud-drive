@@ -58,6 +58,7 @@ describe("Settings page", () => {
     expect(await screen.findByText("Change Password", {}, { timeout: 5000 })).toBeTruthy();
     expect(await screen.findByDisplayValue("test@example.com")).toBeTruthy();
     expect(screen.getByText("Security Alerts")).toBeTruthy();
+    expect(screen.queryByText("Storage Alerts")).toBeNull();
     expect(screen.queryByText("Storage Overview")).toBeNull();
     expect(server.requests.filter((r) => r.includes("/quota/"))).toEqual([]);
   }, 15000);
@@ -80,5 +81,6 @@ describe("Settings page", () => {
 
     expect(await screen.findByText("Storage Overview", {}, { timeout: 5000 })).toBeTruthy();
     expect(await screen.findByText("Request Quota Increase")).toBeTruthy();
+    expect(screen.getByText("Storage Alerts")).toBeTruthy();
   }, 15000);
 });

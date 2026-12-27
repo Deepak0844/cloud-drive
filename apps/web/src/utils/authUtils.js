@@ -4,6 +4,8 @@ import { STORAGE_KEYS } from "@shared-constants/constants";
 // Utils
 import { LocalStorageUtils } from "@shared-utils/utils";
 
+const LAST_USER_ID_KEY = "lastUserId";
+
 /**
  * Authentication and Authorization related Utilities.
  * With cookie-based auth the JWT lives in an HttpOnly cookie managed by the
@@ -37,7 +39,18 @@ function storeUserInfoInLocalStorage(data) {
 }
 
 function clearSession() {
+  const userId = getUserId();
+  // Kept for this tab only, to recognise at the next sign-in whether the same user is back
+  if (userId) sessionStorage.setItem(LAST_USER_ID_KEY, userId);
   LocalStorageUtils.remove(STORAGE_KEYS.USER);
+}
+
+/**
+ * Checks if the signed-in user is not the one whose session ended in this tab before.
+ */
+function isOtherUserThanBefore() {
+  const lastUserId = sessionStorage.getItem(LAST_USER_ID_KEY);
+  return lastUserId !== null && lastUserId !== getUserId();
 }
 
 /**
@@ -46,6 +59,14 @@ function clearSession() {
 function getUserRole() {
   const user = LocalStorageUtils.get(STORAGE_KEYS.USER);
   return user?.role ?? null;
+}
+
+/**
+ * Returns the current user's id from localStorage, or null if not found.
+ */
+function getUserId() {
+  const user = LocalStorageUtils.get(STORAGE_KEYS.USER);
+  return user?.id ?? null;
 }
 
 /**
@@ -60,6 +81,7 @@ const AuthUtils = {
   storeUserInfoInLocalStorage,
   clearSession,
   getUserRole,
+  isOtherUserThanBefore,
   isRole,
 };
 

@@ -44,7 +44,12 @@ export const getFoldersSchema = z.object({
       .nullable()
       .optional()
       .transform((val) => (val === "null" || val === "" ? null : val)),
+    category: z.enum(["image", "video", "audio", "document", "archive", "other"]).optional(),
     tag: z.string().optional(),
+    minSize: z.string().optional(),
+    maxSize: z.string().optional(),
+    startDate: z.string().optional(),
+    endDate: z.string().optional(),
     isFavorite: z
       .string()
       .optional()

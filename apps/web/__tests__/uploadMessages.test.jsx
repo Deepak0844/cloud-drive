@@ -70,10 +70,20 @@ describe("Messages of a failed upload", () => {
     expect(messages()).toEqual(["Storage quota exceeded"]);
   });
 
-  it("test_upload_partRefusedByServer_showsNoNetworkError", async () => {
-    await upload(BIG_FILE, "/upload/chunk", () => ({ status: 500 }));
+  it.each([
+    ["withReason", { status: 400, message: "Invalid chunk upload parameters" }, "Invalid chunk upload parameters"],
+    ["withoutReason", { status: 502 }, "The server refused the upload"],
+  ])("test_upload_partRefusedByServer_%s_showsItInThePanelOnly", async (_name, reply, expected) => {
+    await upload(BIG_FILE, "/upload/chunk", () => reply);
 
+    expect(document.querySelector("span.text-destructive.truncate").textContent).toBe(expected);
     expect(messages()).toEqual([]);
+  });
+
+  it("test_upload_partRefusedBecauseStorageIsFull_showsOnlyTheStorageMessage", async () => {
+    await upload(BIG_FILE, "/upload/chunk", () => NO_SPACE);
+
+    expect(messages()).toEqual(["Storage quota exceeded"]);
   });
 
   it.each([

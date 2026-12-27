@@ -14,6 +14,15 @@ async function sha256Hex(buffer) {
     .join("");
 }
 
+/** The reason in the server's reply, or undefined if a proxy answered with something else than JSON. */
+function getServerMessage(xhr) {
+  try {
+    return JSON.parse(xhr.responseText)?.message;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * Send a single chunk as raw binary using XHR for real onUploadProgress events.
  * Metadata goes in query params — no FormData serialization.
@@ -49,12 +58,12 @@ export async function uploadChunkRaw({ uploadId, chunkIndex, chunkHash, buffer, 
           resolve({});
         }
       } else {
-        const error = new Error(`Chunk ${chunkIndex} failed: HTTP ${xhr.status} ${xhr.statusText}`);
+        const error = new Error(getServerMessage(xhr) || "The server refused the upload");
         reject(Object.assign(error, { status: xhr.status }));
       }
     };
 
-    xhr.onerror = () => reject(new Error(`Network error on chunk ${chunkIndex}`));
+    xhr.onerror = () => reject(new Error("Network Error"));
     xhr.onabort = () => reject(new Error("canceled"));
 
     if (signal) signal.addEventListener("abort", () => xhr.abort(), { once: true });

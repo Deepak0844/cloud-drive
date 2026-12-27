@@ -16,6 +16,7 @@ import { NumberUtils } from "@shared-utils/utils";
 
 // Hooks
 import { useBiometric } from "@hooks/useBiometric";
+import { useIsAdmin } from "@hooks/useIsAdmin";
 import { useOfflineFiles } from "@hooks/useOfflineFiles";
 import { usePhotoBackup } from "@hooks/usePhotoBackup";
 import { usePullToRefresh } from "@hooks/usePullToRefresh";
@@ -103,7 +104,8 @@ export default function SettingsScreen({ navigation = {} }) {
   const { data: me, refetch: refetchMe } = useGetMeQuery();
   const [logout, { isLoading: loggingOut }] = useLogoutMutation();
   const [updateProfile] = useUpdateProfileMutation();
-  const { data: quota, refetch: refetchQuota } = useGetQuotaUsageQuery();
+  const isAdmin = useIsAdmin();
+  const { data: quota, refetch: refetchQuota } = useGetQuotaUsageQuery(undefined, { skip: isAdmin });
 
   // Biometric
   const { isAvailable, isEnabled, authenticate, setEnabled } = useBiometric();
@@ -153,7 +155,7 @@ export default function SettingsScreen({ navigation = {} }) {
   }, [isAvailable, isEnabled, loadStorageStats]);
 
   const { isRefreshing, onRefresh } = usePullToRefresh(() =>
-    Promise.all([refetchMe(), refetchQuota(), loadStorageStats()])
+    Promise.all([refetchMe(), isAdmin ? null : refetchQuota(), loadStorageStats()])
   );
 
   async function handleNotificationToggle(name, value) {
@@ -210,6 +212,8 @@ export default function SettingsScreen({ navigation = {} }) {
     }
   }
 
+  // An admin has no files, so there is no storage to warn about
+  const notificationSettings = NOTIFICATION_SETTINGS.filter(({ name }) => !isAdmin || name !== "storage_alerts");
   const biometricRowDisabled = biometricLoading || !biometricAvailable;
   const lastBackupLabel = lastBackupTimestamp ? new Date(lastBackupTimestamp).toLocaleString() : "Never";
 
@@ -222,7 +226,7 @@ export default function SettingsScreen({ navigation = {} }) {
         contentContainerClassName="gap-4 pb-8"
         refreshControl={<RefreshControl refreshing={isRefreshing} onRefresh={onRefresh} />}
       >
-        {quota ? (
+        {quota && !isAdmin ? (
           <QuotaBar
             usedBytes={quota.used_bytes ?? 0}
             totalBytes={quota.quota_bytes ?? 1}
@@ -287,7 +291,7 @@ export default function SettingsScreen({ navigation = {} }) {
               Notifications
             </Text>
             <View className="gap-3">
-              {NOTIFICATION_SETTINGS.map(({ name, label, description }) => (
+              {notificationSettings.map(({ name, label, description }) => (
                 <View key={name} className="flex-row items-center justify-between gap-3">
                   <View className="flex-1">
                     <Text size="sm">{label}</Text>

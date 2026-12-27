@@ -315,6 +315,7 @@ describe("File API", () => {
         .expect(400);
 
       expect(response.body.success).toBe(false);
+      expect(response.body.message).toBe("This file is empty");
     });
 
     it("should handle duplicate filenames (auto-rename should happen if implemented)", async () => {
