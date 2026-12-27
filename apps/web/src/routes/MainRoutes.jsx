@@ -95,7 +95,7 @@ export const MainRoutes = {
         {
           path: PageUrls.SettingsPage,
           element: (
-            <ProtectedRoute allowedRoles={USER_ONLY}>
+            <ProtectedRoute>
               <SettingsPage />
             </ProtectedRoute>
           ),

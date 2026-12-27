@@ -29,7 +29,6 @@ function StorageDashboardCard({
   usageLoading = false,
   sortedBreakdown = [],
   breakdownLoading = false,
-  isAdmin,
   onRequestQuota,
 }) {
   return (
@@ -116,18 +115,16 @@ function StorageDashboardCard({
               )}
             </div>
 
-            {!isAdmin && (
-              <Button
-                variant="aurora"
-                size="pill"
-                fullWidth
-                icon={<Send size={14} />}
-                onClick={onRequestQuota}
-                className="mt-10 h-12 uppercase tracking-[0.15em] text-xs"
-              >
-                Request Quota Increase
-              </Button>
-            )}
+            <Button
+              variant="aurora"
+              size="pill"
+              fullWidth
+              icon={<Send size={14} />}
+              onClick={onRequestQuota}
+              className="mt-10 h-12 uppercase tracking-[0.15em] text-xs"
+            >
+              Request Quota Increase
+            </Button>
           </div>
         )}
       </Card>
@@ -154,7 +151,6 @@ StorageDashboardCard.propTypes = {
   usageLoading: PropTypes.bool,
   sortedBreakdown: PropTypes.array,
   breakdownLoading: PropTypes.bool,
-  isAdmin: PropTypes.bool,
   onRequestQuota: PropTypes.func,
 };
 

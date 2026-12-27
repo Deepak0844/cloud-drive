@@ -87,13 +87,6 @@ function Sidebar({ collapsed, setCollapsed, isMobile }) {
       activeClass: "sidebar-active-crimson",
     },
     {
-      key: PageUrls.SettingsPage,
-      icon: <Settings size={20} strokeWidth={2.5} />,
-      label: PageNames.SETTINGS,
-      roles: [Roles.USER],
-      activeClass: "sidebar-active-violet",
-    },
-    {
       key: PageUrls.AdminPage,
       icon: <LayoutDashboard size={20} strokeWidth={2.5} />,
       label: PageNames.ADMIN,
@@ -113,6 +106,13 @@ function Sidebar({ collapsed, setCollapsed, isMobile }) {
       label: PageNames.ADMIN_QUOTA,
       roles: [Roles.ADMIN],
       activeClass: "sidebar-active-indigo",
+    },
+    {
+      key: PageUrls.SettingsPage,
+      icon: <Settings size={20} strokeWidth={2.5} />,
+      label: PageNames.SETTINGS,
+      roles: [Roles.USER, Roles.ADMIN],
+      activeClass: "sidebar-active-violet",
     },
   ];
 
