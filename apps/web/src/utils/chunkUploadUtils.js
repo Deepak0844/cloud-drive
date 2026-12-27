@@ -64,6 +64,18 @@ export async function uploadChunkRaw({ uploadId, chunkIndex, chunkHash, buffer, 
 }
 
 /**
+ * Progress of a file that is sent in one request. The request also contains form data around the file,
+ * so its bytes can exceed the file size. 100% is left for the moment the server has replied.
+ *
+ * @param {{ loaded: number, total: number }} sent   Bytes of the request, as the browser reports them
+ * @param {number} fileSize
+ * @returns {{ percent: number, fileBytes: number }}
+ */
+function getSingleFileProgress({ loaded, total }, fileSize) {
+  return { percent: Math.min(Math.round((loaded / total) * 100), 99), fileBytes: Math.min(loaded, fileSize) };
+}
+
+/**
  * Perform a single file upload using HttpClient (Axios) with progress tracking.
  */
 export async function uploadSingleFile({ httpClient, file, folderId, signal, onProgressFn }) {
@@ -75,8 +87,8 @@ export async function uploadSingleFile({ httpClient, file, folderId, signal, onP
     signal,
     onUploadProgress: (pe) => {
       if (pe.lengthComputable && onProgressFn) {
-        const progress = Math.round((pe.loaded / file.size) * 100);
-        onProgressFn(progress, pe.loaded);
+        const { percent, fileBytes } = getSingleFileProgress(pe, file.size);
+        onProgressFn(percent, fileBytes);
       }
     },
   });
@@ -136,5 +148,5 @@ export async function uploadFileInChunks({ file, state, signal, onProgressFn, ch
   }
 }
 
-const ChunkUploadUtils = { uploadChunkRaw, uploadSingleFile, uploadFileInChunks };
+const ChunkUploadUtils = { uploadChunkRaw, getSingleFileProgress, uploadSingleFile, uploadFileInChunks };
 export default ChunkUploadUtils;
