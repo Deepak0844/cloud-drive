@@ -219,7 +219,7 @@ async function autoPurgeExpiredItems() {
             userName: user.name,
             freedAmount: humanSize,
             itemCount: stats.itemsCount,
-            actionUrl: `${config.APP_BASE_URL}/quota`,
+            actionUrl: `${config.APP_BASE_URL}/settings`,
           },
         }).catch((err) => logger.error(`[Trash Cleanup Email] Failed for ${user.email}:`, err));
       }

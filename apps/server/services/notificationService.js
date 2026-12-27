@@ -82,7 +82,7 @@ async function createNotification(userId, type, title, message, data = {}) {
           alertMessage: message,
           usedPercentage: data.usedPercentage || NotificationDefaults.USED_PERCENTAGE,
           totalQuota: data.totalQuota || NotificationDefaults.TOTAL_QUOTA,
-          actionUrl: `${config.APP_BASE_URL}/quota`,
+          actionUrl: `${config.APP_BASE_URL}/settings`,
         },
       }).catch((err) => logger.error(`[StorageAlert Email] Failed:`, err));
     }
