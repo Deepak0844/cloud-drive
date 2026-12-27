@@ -33,8 +33,9 @@ function Navbar({ isMobile, setDrawerVisible }) {
       <div className="flex items-center gap-4 sm:gap-6">
         {isMobile && (
           <Button
-            type="text"
+            variant="ghost"
             icon={<Menu size={20} />}
+            aria-label="Open menu"
             onClick={() => setDrawerVisible(true)}
             className="flex items-center justify-center w-10 h-10 hover:bg-surface-alt rounded-xl transition-all"
           />
