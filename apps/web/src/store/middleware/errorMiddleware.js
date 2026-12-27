@@ -31,6 +31,7 @@ export default function rtkQueryErrorMiddleware(api) {
       // 1. Network error — request never reached the server
       if (!status && !suppressGlobalError) {
         toast.error("Network Error", {
+          id: "network-error", // several requests can fail at once; one message is enough
           description: "Please check your connection and try again.",
           duration: 4000,
         });
