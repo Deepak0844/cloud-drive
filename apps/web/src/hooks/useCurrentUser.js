@@ -19,7 +19,7 @@ import { Roles } from "@shared-constants/constants";
 export function useCurrentUser() {
   const { data, isLoading, isError } = useGetMeQuery();
 
-  const user = data?.data ?? null;
+  const user = data ?? null;
   const role = user?.role ?? null;
 
   return {
