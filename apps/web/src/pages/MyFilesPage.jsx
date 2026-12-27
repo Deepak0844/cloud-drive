@@ -1,5 +1,5 @@
 // React core & third-party libraries
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Copy, Trash2, Download, Move } from "lucide-react";
 import { motion } from "framer-motion";
 
@@ -36,19 +36,15 @@ import FloatingBulkActionsBar, { BulkAction } from "@components/files/FloatingBu
 import FolderPickerModal from "@components/files/FolderPickerModal";
 import InfoDrawer from "@components/files/InfoDrawer";
 import PageHeader from "@components/layout/PageHeader";
-import QuotaRequestModal from "@components/settings/QuotaRequestModal";
 import RenameModal from "@components/files/RenameModal";
 import DeleteModal from "@components/files/DeleteModal";
 import BulkDeleteModal from "@components/files/BulkDeleteModal";
 import CreateFolderModal from "@components/files/CreateFolderModal";
-import StorageLimitDialog from "@components/files/StorageLimitDialog";
 
 function MyFilesView() {
   // Local state
   const [infoItem, setInfoItem] = useState(null);
   const [previewFile, setPreviewFile] = useState(null);
-  const [quotaModalVisible, setQuotaModalVisible] = useState(false);
-  const [quotaRequestModalVisible, setQuotaRequestModalVisible] = useState(false);
   const [viewMode, setViewMode] = useState(VIEW_MODES.GRID);
 
   // Custom & shared hooks
@@ -143,16 +139,6 @@ function MyFilesView() {
 
   useOutsideClickClear({ clearSelection });
 
-  useEffect(() => {
-    function handleOpenQuota() {
-      setQuotaModalVisible(true);
-    }
-    window.addEventListener("openQuotaModal", handleOpenQuota);
-    return () => {
-      window.removeEventListener("openQuotaModal", handleOpenQuota);
-    };
-  }, []);
-
   // Event handlers
   function setCurrentFolderId(id) {
     const newParams = new URLSearchParams(searchParams);
@@ -166,11 +152,6 @@ function MyFilesView() {
 
   function toggleSelect(id, type) {
     toggleSelectBase(String(id), type);
-  }
-
-  function handleRequestQuota() {
-    setQuotaModalVisible(false);
-    setQuotaRequestModalVisible(true);
   }
 
   function handleOpen(item) {
@@ -242,12 +223,6 @@ function MyFilesView() {
             isDragging={isDragging}
           />
         </div>
-
-        <StorageLimitDialog
-          open={quotaModalVisible}
-          onOpenChange={setQuotaModalVisible}
-          onRequestQuota={handleRequestQuota}
-        />
       </div>
 
       <InfoDrawer item={infoItem} open={!!infoItem} onClose={() => setInfoItem(null)} />
@@ -289,8 +264,6 @@ function MyFilesView() {
         }
         onNavigate={(index) => setPreviewFile(files[index])}
       />
-      <QuotaRequestModal open={quotaRequestModalVisible} onClose={() => setQuotaRequestModalVisible(false)} />
-
       <FolderPickerModal
         open={folderPicker.visible}
         onClose={() => setFolderPicker({ ...folderPicker, visible: false })}
