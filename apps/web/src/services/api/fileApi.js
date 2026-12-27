@@ -158,7 +158,9 @@ const uploadFileChunkedMutation = () => ({
       }
       // Extract the server-side message (axios wraps it in error.response.data)
       const serverMessage = error?.data?.message || error?.response?.data?.message || error.message || "Upload failed";
-      return { error: { message: serverMessage } };
+      // The upload panel shows the server's reply; only a lost connection also needs the general message.
+      const hasServerReplied = Boolean(error?.status || error?.response);
+      return { error: { message: serverMessage, suppressGlobalError: hasServerReplied } };
     }
   },
   invalidatesTags: [

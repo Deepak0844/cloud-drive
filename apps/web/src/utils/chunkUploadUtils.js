@@ -49,7 +49,8 @@ export async function uploadChunkRaw({ uploadId, chunkIndex, chunkHash, buffer, 
           resolve({});
         }
       } else {
-        reject(new Error(`Chunk ${chunkIndex} failed: HTTP ${xhr.status} ${xhr.statusText}`));
+        const error = new Error(`Chunk ${chunkIndex} failed: HTTP ${xhr.status} ${xhr.statusText}`);
+        reject(Object.assign(error, { status: xhr.status }));
       }
     };
 
