@@ -40,7 +40,7 @@ async function register(name, email, password) {
     subject: NotificationMessages.WELCOME_SUBJECT,
     templateName: "welcome-email",
     plainTextMessage: `Welcome to Cloud Drive, ${user.name}! We're excited to have you on board.`,
-    data: { userName: user.name, actionUrl: `${config.APP_BASE_URL}/files` },
+    data: { userName: user.name, actionUrl: `${config.APP_BASE_URL}/my-files` },
   }).catch((err) => logger.error("[Welcome Email] Failed:", err));
 
   return user;

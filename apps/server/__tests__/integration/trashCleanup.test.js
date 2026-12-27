@@ -1,5 +1,8 @@
 import { jest } from "@jest/globals";
 
+// Config
+import Env from "#config/env.js";
+
 // Models
 import File from "#models/File.js";
 import Folder from "#models/Folder.js";
@@ -100,6 +103,7 @@ describe("Smart Trash Cleanup Integration", () => {
         data: expect.objectContaining({
           freedAmount: "5.24 MB",
           itemCount: 1,
+          actionUrl: `${Env.APP_BASE_URL}/settings`,
         }),
       })
     );

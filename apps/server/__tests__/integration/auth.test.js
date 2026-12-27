@@ -111,6 +111,18 @@ describe("Auth API", () => {
       expect(sent[0].html).toContain(`href="${Env.APP_BASE_URL}/settings"`);
       expect(sent[0].html).not.toContain('href="#"');
     });
+
+    it("test_register_validRequest_sendsEmailWithFilesButton", async () => {
+      const sent = catchSentEmails();
+
+      await request(app)
+        .post("/api/v1/auth/register")
+        .send({ name: "Test User", email: "test@example.com", password: "Password@123!" })
+        .expect(201);
+
+      expect(sent).toHaveLength(1);
+      expect(sent[0].html).toContain(`<a class="button" href="${Env.APP_BASE_URL}/my-files">Go to My Files</a>`);
+    });
   });
 
   describe("POST /api/v1/auth/login", () => {

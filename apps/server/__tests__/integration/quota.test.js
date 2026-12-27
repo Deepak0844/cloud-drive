@@ -4,10 +4,20 @@ import request from "#test-helpers/request.helper.js";
 // App
 import app from "#app";
 
+// Config
+import Env from "#config/env.js";
+
 // Models
 import File from "#models/File.js";
 import User from "#models/User.js";
 import QuotaRequest from "#models/QuotaRequest.js";
+
+// Services
+import EmailService from "#services/emailService.js";
+import NotificationService from "#services/notificationService.js";
+
+// Constants
+import { NotificationTypes } from "@shared-constants/constants";
 
 // Helpers
 import { setupTests, teardownTests, resetTests } from "#test-helpers/db.helper.js";
@@ -76,6 +86,18 @@ describe("Quota API", () => {
       expect(response.body.success).toBe(false);
     });
   });
+
+  describe("Storage alert email", () => {
+    it("test_createNotification_storageAlert_sendsEmailWithSettingsButton", async () => {
+      const sendEmail = jest.spyOn(EmailService, "sendTemplateEmail").mockResolvedValue();
+
+      await NotificationService.createNotification(user._id, NotificationTypes.STORAGE_ALERT, "Title", "Message");
+
+      expect(sendEmail).toHaveBeenCalledTimes(1);
+      expect(sendEmail.mock.calls[0][0].data.actionUrl).toBe(`${Env.APP_BASE_URL}/settings`);
+    });
+  });
+
   describe("Quota Enforcement", () => {
     it("should fail to upload file if quota is exceeded", async () => {
       // Set user quota to a small value (1 KB)
