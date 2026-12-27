@@ -48,6 +48,16 @@ describe("Chunked Upload API", () => {
   /* ─── Init ──────────────────────────────────────────────────────────── */
 
   describe("POST /api/v1/files/upload/init", () => {
+    it("test_initUpload_emptyFile_namesTheReason", async () => {
+      const response = await request(app)
+        .post("/api/v1/files/upload/init")
+        .set(authHeader)
+        .send({ fileName: "empty.txt", fileSize: 0, totalChunks: 1 })
+        .expect(400);
+
+      expect(response.body.message).toBe("This file is empty");
+    });
+
     it("should return uploadId and totalChunks", async () => {
       const res = await request(app)
         .post("/api/v1/files/upload/init")

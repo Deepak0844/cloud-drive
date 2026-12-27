@@ -75,6 +75,7 @@ export const ErrorMessages = {
   ALREADY_PENDING_REQUEST: "You already have a pending quota request",
   TOKEN_EXPIRED: "Your session has expired, please log in again",
   FILE_TYPE_NOT_ALLOWED: "This file type is not allowed",
+  FILE_EMPTY: "This file is empty",
   INVALID_MOVE: "Cannot move a folder into itself or its own descendant",
   ENCRYPTION_KEYS_MISSING: "Encryption keys missing",
   PREVIEW_NOT_SUPPORTED: "Preview not supported for this file type",
