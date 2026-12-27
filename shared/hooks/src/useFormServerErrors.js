@@ -1,5 +1,13 @@
 import { useEffect, useRef } from "react";
 
+const SERVER_UNREACHABLE = "The server can't be reached. Check your connection and try again.";
+const GATEWAY_STATUSES = [502, 503, 504];
+
+/** No answer at all, or only the proxy in front of a stopped server answered. */
+function isUnreachable({ status, data }) {
+  return typeof data === "string" && (typeof status !== "number" || GATEWAY_STATUSES.includes(status));
+}
+
 /**
  * Maps server-side field errors from an API response onto a react-hook-form instance.
  *
@@ -17,11 +25,12 @@ export function useFormServerErrors(error, setError, { fallbackField = "root", f
     if (!error?.data) return;
 
     const serverErrors = error.data.errors;
-    const message =
-      error.data.message ??
-      error.data.error?.message ??
-      (typeof error.data === "string" ? error.data : null) ??
-      "Something went wrong. Please try again.";
+    const message = isUnreachable(error)
+      ? SERVER_UNREACHABLE
+      : (error.data.message ??
+        error.data.error?.message ??
+        (typeof error.data === "string" ? error.data : null) ??
+        "Something went wrong. Please try again.");
 
     if (Array.isArray(serverErrors) && serverErrors.length > 0) {
       serverErrors.forEach(({ field, message: fieldMessage }) => {
